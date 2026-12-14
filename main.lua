@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.2.3"
+local MOD_VERSION = "1.3.0"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -29,6 +29,9 @@ local SEX_MOAN_COOLDOWN_MIN = 1.5
 local SEX_MOAN_COOLDOWN_MAX = 5.0
 
 local MOUTH_OPEN_VALUE = 0.85
+local MOUTH_CLOSED_VALUE = 0.08
+local MOUTH_LIPSYNC_STEP = 0.06
+local MOUTH_LIPSYNC_RATE = 4.2
 local MOUTH_FALLBACK_DURATION = 0.8
 
 local sounds = {
@@ -127,12 +130,24 @@ local function animate_mouth_for_sound(controller, clip)
     local duration = get_clip_length(clip)
 
     local ok, err = pcall(function()
-        if not set_mouth_open(controller, MOUTH_OPEN_VALUE) then
-            error("Could not set ParamForceMouthOpen")
-        end
-
         ModUtilities.StartCoroutine(function()
-            coroutine.yield(ModUtilities.WaitForSeconds(duration))
+            local elapsed = 0
+
+            -- Pulse the mouth while the sound plays. This is timed lip-sync:
+            -- it follows the clip duration, but does not analyze audio amplitude.
+            while elapsed < duration do
+                local wave = (math.sin(elapsed * MOUTH_LIPSYNC_RATE * math.pi * 2) + 1) * 0.5
+                local mouth_value = MOUTH_CLOSED_VALUE +
+                    ((MOUTH_OPEN_VALUE - MOUTH_CLOSED_VALUE) * wave)
+
+                if not set_mouth_open(controller, mouth_value) then
+                    error("Could not set ParamForceMouthOpen")
+                end
+
+                coroutine.yield(ModUtilities.WaitForSeconds(MOUTH_LIPSYNC_STEP))
+                elapsed = elapsed + MOUTH_LIPSYNC_STEP
+            end
+
             set_mouth_open(controller, 0)
         end)
     end)
