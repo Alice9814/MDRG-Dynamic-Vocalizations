@@ -9,6 +9,7 @@
             "scripts/sounds.lua",
             "scripts/mouth.lua",
             "scripts/audio.lua",
+            "scripts/interactions.lua",
             "main.lua"
         ]
     },
