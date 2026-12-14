@@ -137,27 +137,54 @@ local function set_mouth_open(controller, value)
         return false
     end
 
-    local ok, result = pcall(function()
+    -- ParamForceMouthOpen exists on some scene controllers (notably the
+    -- blowjob controller). ParamMouthOpen is exposed by the general mouth
+    -- interface. Try both because the game may overwrite the normal parameter.
+    local wrote_force = false
+    local wrote_normal = false
+    local force_error = nil
+    local normal_error = nil
+
+    local ok_force, force_result = pcall(function()
+        local parameter = controller.ParamForceMouthOpen
+        if parameter == nil then
+            error("controller.ParamForceMouthOpen returned nil")
+        end
+        parameter.UnclampedValue = value
+        return true
+    end)
+    if ok_force then
+        wrote_force = true
+    else
+        force_error = force_result
+    end
+
+    local ok_normal, normal_result = pcall(function()
         local parameter = controller.ParamMouthOpen
         if parameter == nil then
             error("controller.ParamMouthOpen returned nil")
         end
-
         parameter.UnclampedValue = value
         return true
     end)
+    if ok_normal then
+        wrote_normal = true
+    else
+        normal_error = normal_result
+    end
 
-    if not ok then
+    if not wrote_force and not wrote_normal then
         if not mouth_error_logged then
-            log("Lip-sync parameter access failed: " .. tostring(result))
-            log("Expected API: controller.ParamMouthOpen.UnclampedValue")
+            log("Lip-sync parameter access failed. Force: " .. tostring(force_error))
+            log("Lip-sync parameter access failed. Normal: " .. tostring(normal_error))
             mouth_error_logged = true
         end
         return false
     end
 
     if not mouth_debug_logged then
-        log("Lip-sync connected through ParamMouthOpen.UnclampedValue.")
+        log("Lip-sync connected. ParamForceMouthOpen=" .. tostring(wrote_force) ..
+            ", ParamMouthOpen=" .. tostring(wrote_normal) .. ".")
         mouth_debug_logged = true
     end
 
