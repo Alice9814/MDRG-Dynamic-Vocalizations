@@ -109,7 +109,7 @@ local function set_mouth_open(controller, value)
     return false
 end
 
-function MDRGDV.MDRGDV.get_clip_length(clip)
+function MDRGDV.get_clip_length(clip)
     local duration = MOUTH_FALLBACK_DURATION
     pcall(function()
         if clip ~= nil and clip.length ~= nil and clip.length > 0 then
