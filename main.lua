@@ -154,10 +154,10 @@ local function safe_is_cumming(controller)
     return ok and result == true
 end
 
-local function safe_is_interaction_active(controller, interaction_name)
+local function safe_is_interaction_active(controller, interaction_type)
     local ok, result = pcall(function()
         local memory = controller.CurrentBrain.InteractionMemory
-        local complex_memory = memory.GetComplexMemory(InteractionMemoryEnum[interaction_name])
+        local complex_memory = memory.GetComplexMemory(interaction_type)
 
         if complex_memory == nil then
             return false
@@ -170,16 +170,16 @@ local function safe_is_interaction_active(controller, interaction_name)
 end
 
 local function is_intimate_interaction_active(controller)
-    local interaction_names = {
-        "Fucking",
-        "Blowjob",
-        "Thighjob",
-        "Fingering",
-        "FingeringAnus"
+    local interaction_types = {
+        InteractionMemoryEnum.Fucking,
+        InteractionMemoryEnum.Blowjob,
+        InteractionMemoryEnum.Thighjob,
+        InteractionMemoryEnum.Fingering,
+        InteractionMemoryEnum.FingeringAnus
     }
 
-    for _, interaction_name in ipairs(interaction_names) do
-        if safe_is_interaction_active(controller, interaction_name) then
+    for _, interaction_type in ipairs(interaction_types) do
+        if safe_is_interaction_active(controller, interaction_type) then
             return true
         end
     end
