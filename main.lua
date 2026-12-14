@@ -235,38 +235,32 @@ local function play_player_cumming_sequence(controller)
         return
     end
 
-    local total_clips = 5
-    if #start_group == 0 then
-        total_clips = math.min(total_clips, #while_group)
-    end
-    if #while_group == 0 then
-        total_clips = 1
-    end
-
+    -- Always play five clips. If one folder is empty, reuse the other group.
     local started, start_error = pcall(function()
         ModUtilities.StartCoroutine(function()
             local played_count = 0
 
-            if #start_group > 0 then
-                local played, duration = play_random("cummingStart", VOLUME_CUMMING, controller)
-                if played then
-                    played_count = played_count + 1
-                    coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
-                end
-            end
-
-            while played_count < total_clips and #while_group > 0 do
-                local played, duration = play_random("cummingWhile", VOLUME_CUMMING, controller)
-                if played then
-                    played_count = played_count + 1
-                    coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
+            while played_count < 5 do
+                local category
+                if played_count == 0 and #start_group > 0 then
+                    category = "cummingStart"
+                elseif #while_group > 0 then
+                    category = "cummingWhile"
                 else
-                    break
+                    category = "cummingStart"
+                end
+
+                local played, duration = play_random(category, VOLUME_CUMMING, controller)
+                if not played then break end
+
+                played_count = played_count + 1
+                if played_count < 5 then
+                    coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
                 end
             end
 
             log("Player ejaculation vocalization sequence finished (" ..
-                tostring(played_count) .. " clip(s)).")
+                tostring(played_count) .. "/5 clips).")
         end)
     end)
 
