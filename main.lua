@@ -1,7 +1,7 @@
 -- MDRG - Dynamic Vocalizations
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.6"
+local MOD_VERSION = "1.3.7"
 
 local VOLUME_BREATH = 0.85
 local VOLUME_WHILE = 1
@@ -41,6 +41,25 @@ local sounds = {
 
 local function log(message)
     print("[" .. MOD_NAME .. "] " .. tostring(message))
+end
+
+-- UI capability probe. Reports MoonSharp globals without changing the UI.
+local function probe_ui_capabilities()
+    local names = { "GameObject", "Transform", "Object", "UnityEngine", "CommonButtonHandler", "PopupChoice", "PooledPrefabReference", "Button", "Canvas", "RectTransform" }
+    log("---- Lua UI capability probe ----")
+    for _, name in ipairs(names) do
+        log(name .. " global: " .. type(_G[name]))
+    end
+    local ok, result = pcall(function()
+        local overlay = UiOverlay.Instance
+        if overlay == nil then return "UiOverlay.Instance is nil" end
+        local button = overlay.commonButton
+        if button == nil then return "commonButton is nil" end
+        return "commonButton exists; Lua type: " .. type(button)
+    end)
+    if ok then log("Native button probe: " .. tostring(result))
+    else log("Native button probe failed: " .. tostring(result)) end
+    log("---- End UI capability probe ----")
 end
 
 local function add_sound(category, path)
@@ -204,7 +223,7 @@ local function play_random(category, volume, controller)
     return true, get_clip_length(clip)
 end
 
--- One player ejaculation produces a complete 3-5 clip sequence:
+-- One player ejaculation produces a exactly five-clip sequence:
 -- one opening clip followed by 2-4 clips from cumming/while.
 -- Clips are played sequentially so their mouth animations do not overlap.
 local function play_player_cumming_sequence(controller)
@@ -216,7 +235,7 @@ local function play_player_cumming_sequence(controller)
         return
     end
 
-    local total_clips = math.random(3, 5)
+    local total_clips = 5
     if #start_group == 0 then
         total_clips = math.min(total_clips, #while_group)
     end
@@ -466,9 +485,9 @@ local function run_vocalization_loop()
             )
 
             -- CummingStarted is the player's ejaculation event.
-            -- Start a 3-5 clip sequence only on the rising edge of the event.
+            -- Start a five-clip sequence only on the rising edge of the event.
             if player_cumming_event_recent and not was_player_cumming_event_recent then
-                log("Player ejaculation detected; starting 3-5 clip vocalization sequence.")
+                log("Player ejaculation detected; starting five-clip vocalization sequence.")
                 play_player_cumming_sequence(controller)
             end
             was_player_cumming_event_recent = player_cumming_event_recent
@@ -560,6 +579,7 @@ local function run_vocalization_loop()
 end
 
 log("Loading version " .. MOD_VERSION .. ".")
+probe_ui_capabilities()
 load_all_sounds()
 
 local total_loaded =
