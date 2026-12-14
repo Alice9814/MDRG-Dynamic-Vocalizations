@@ -3,7 +3,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.0.1"
+local MOD_VERSION = "1.0.2"
 
 -- Volumes increased from the previous version.
 local VOLUME_BREATH = 0.65
@@ -12,8 +12,6 @@ local VOLUME_CUMMING = 0.95
 
 local POLL_INTERVAL = 0.15
 local CUMMING_INTERVAL = 2.6
-local BREATH_MIN_INTERVAL = 12
-local BREATH_MAX_INTERVAL = 18
 
 -- Vocalization intervals by detected movement speed.
 local WHILE_INTERVAL_SLOW = 3.4
@@ -247,8 +245,6 @@ local function run_vocalization_loop()
     local was_cumming = false
     local elapsed_while = 0
     local elapsed_cumming = CUMMING_INTERVAL
-    local elapsed_breath = 0
-    local next_breath_interval = math.random(BREATH_MIN_INTERVAL, BREATH_MAX_INTERVAL)
     local last_speed = "normal"
 
     log("Vocalization system is active.")
@@ -260,60 +256,61 @@ local function run_vocalization_loop()
             local is_cumming = safe_is_cumming(controller)
             local is_interacting = is_intimate_interaction_active(controller)
 
-            if is_cumming then
-                if not was_cumming then
-                    play_random("cummingStart", VOLUME_CUMMING, controller)
-                    elapsed_cumming = 0
-                    log("Orgasm started.")
-                else
-                    elapsed_cumming = elapsed_cumming + POLL_INTERVAL
-                    if elapsed_cumming >= CUMMING_INTERVAL then
-                        play_random("cummingWhile", VOLUME_CUMMING, controller)
+            -- Match the original MoanMod orchestration: no vocalization is
+            -- allowed unless the game reports an active/recent intimate interaction.
+            -- In particular, do not play idle "breath" clips outside the scene.
+            if not is_interacting then
+                if was_cumming then
+                    log("Interaction ended; stopping vocalizations.")
+                end
+
+                was_cumming = false
+                elapsed_while = 0
+                elapsed_cumming = CUMMING_INTERVAL
+                last_speed = "normal"
+            else
+                if is_cumming then
+                    if not was_cumming then
+                        play_random("cummingStart", VOLUME_CUMMING, controller)
                         elapsed_cumming = 0
+                        log("Orgasm started.")
+                    else
+                        elapsed_cumming = elapsed_cumming + POLL_INTERVAL
+                        if elapsed_cumming >= CUMMING_INTERVAL then
+                            play_random("cummingWhile", VOLUME_CUMMING, controller)
+                            elapsed_cumming = 0
+                        end
+                    end
+                    elapsed_while = 0
+
+                elseif was_cumming then
+                    -- This branch is reached only while the intimate interaction
+                    -- is still active, preventing an end moan after leaving it.
+                    play_random("cummingEnd", VOLUME_CUMMING, controller)
+                    log("Orgasm ended.")
+                    elapsed_while = 0
+
+                else
+                    elapsed_while = elapsed_while + POLL_INTERVAL
+
+                    local speed, interval = get_fucking_speed(controller)
+                    if speed ~= last_speed then
+                        last_speed = speed
+                        log("Detected movement speed: " .. speed .. ".")
+                    end
+
+                    if elapsed_while >= interval then
+                        play_random("whilePlaying", VOLUME_WHILE, controller)
+                        elapsed_while = 0
                     end
                 end
-                elapsed_while = 0
-                elapsed_breath = 0
 
-            elseif was_cumming then
-                play_random("cummingEnd", VOLUME_CUMMING, controller)
-                log("Orgasm ended.")
-                elapsed_while = 0
-                elapsed_breath = 0
-                next_breath_interval = math.random(BREATH_MIN_INTERVAL, BREATH_MAX_INTERVAL)
-
-            elseif is_interacting then
-                elapsed_while = elapsed_while + POLL_INTERVAL
-                elapsed_breath = 0
-
-                local speed, interval = get_fucking_speed(controller)
-                if speed ~= last_speed then
-                    last_speed = speed
-                    log("Detected movement speed: " .. speed .. ".")
-                end
-
-                if elapsed_while >= interval then
-                    play_random("whilePlaying", VOLUME_WHILE, controller)
-                    elapsed_while = 0
-                end
-            else
-                elapsed_while = 0
-                elapsed_breath = elapsed_breath + POLL_INTERVAL
-                last_speed = "normal"
-
-                if elapsed_breath >= next_breath_interval then
-                    play_random("breath", VOLUME_BREATH, controller)
-                    elapsed_breath = 0
-                    next_breath_interval = math.random(BREATH_MIN_INTERVAL, BREATH_MAX_INTERVAL)
-                end
+                was_cumming = is_cumming
             end
-
-            was_cumming = is_cumming
         else
             was_cumming = false
             elapsed_while = 0
             elapsed_cumming = CUMMING_INTERVAL
-            elapsed_breath = 0
             last_speed = "normal"
         end
 
@@ -325,7 +322,6 @@ log("Loading version " .. MOD_VERSION .. ".")
 load_all_sounds()
 
 local total_loaded =
-    #sounds.breath +
     #sounds.whilePlaying +
     #sounds.cummingStart +
     #sounds.cummingWhile +
