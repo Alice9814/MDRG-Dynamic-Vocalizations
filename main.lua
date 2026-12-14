@@ -1,7 +1,7 @@
 -- MDRG - Dynamic Vocalizations
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.5"
+local MOD_VERSION = "1.3.6"
 
 local VOLUME_BREATH = 0.85
 local VOLUME_WHILE = 1
@@ -104,9 +104,9 @@ end
 local mouth_debug_logged = false
 local mouth_error_logged = false
 
--- Use the public Live2DController API documented by MDRG.
--- GetParamByPropertyName("ParamMouthOpen") returns the parameter object.
--- The original C# mod writes ParameterBase.UnclampedValue every update.
+-- The original MoanMod uses ILive2DController_Mouth.ParamMouthOpen.
+-- MDRG exposes ParamMouthOpen directly on the active Live2D scene controller.
+-- GetParamByPropertyName is not part of the documented Lua API.
 local function set_mouth_open(controller, value)
     if controller == nil then
         if not mouth_error_logged then
@@ -117,9 +117,9 @@ local function set_mouth_open(controller, value)
     end
 
     local ok, result = pcall(function()
-        local parameter = controller:GetParamByPropertyName("ParamMouthOpen")
+        local parameter = controller.ParamMouthOpen
         if parameter == nil then
-            error("GetParamByPropertyName returned nil for ParamMouthOpen")
+            error("controller.ParamMouthOpen returned nil")
         end
 
         parameter.UnclampedValue = value
@@ -129,14 +129,14 @@ local function set_mouth_open(controller, value)
     if not ok then
         if not mouth_error_logged then
             log("Lip-sync parameter access failed: " .. tostring(result))
-            log("Expected API: Live2DController:GetParamByPropertyName('ParamMouthOpen').UnclampedValue")
+            log("Expected API: controller.ParamMouthOpen.UnclampedValue")
             mouth_error_logged = true
         end
         return false
     end
 
     if not mouth_debug_logged then
-        log("Lip-sync connected through GetParamByPropertyName('ParamMouthOpen').")
+        log("Lip-sync connected through ParamMouthOpen.UnclampedValue.")
         mouth_debug_logged = true
     end
 
@@ -202,6 +202,58 @@ local function play_random(category, volume, controller)
         animate_mouth_for_sound(controller, clip)
     end
     return true, get_clip_length(clip)
+end
+
+-- One player ejaculation produces a complete 3-5 clip sequence:
+-- one opening clip followed by 2-4 clips from cumming/while.
+-- Clips are played sequentially so their mouth animations do not overlap.
+local function play_player_cumming_sequence(controller)
+    local start_group = sounds.cummingStart
+    local while_group = sounds.cummingWhile
+
+    if #start_group == 0 and #while_group == 0 then
+        log("Player ejaculation detected, but no cumming sounds were loaded.")
+        return
+    end
+
+    local total_clips = math.random(3, 5)
+    if #start_group == 0 then
+        total_clips = math.min(total_clips, #while_group)
+    end
+    if #while_group == 0 then
+        total_clips = 1
+    end
+
+    local started, start_error = pcall(function()
+        ModUtilities.StartCoroutine(function()
+            local played_count = 0
+
+            if #start_group > 0 then
+                local played, duration = play_random("cummingStart", VOLUME_CUMMING, controller)
+                if played then
+                    played_count = played_count + 1
+                    coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
+                end
+            end
+
+            while played_count < total_clips and #while_group > 0 do
+                local played, duration = play_random("cummingWhile", VOLUME_CUMMING, controller)
+                if played then
+                    played_count = played_count + 1
+                    coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
+                else
+                    break
+                end
+            end
+
+            log("Player ejaculation vocalization sequence finished (" ..
+                tostring(played_count) .. " clip(s)).")
+        end)
+    end)
+
+    if not started then
+        log("Could not start player cumming sequence: " .. tostring(start_error))
+    end
 end
 
 local function get_bot_controller()
@@ -413,15 +465,11 @@ local function run_vocalization_loop()
                 controller, InteractionMemoryEventEnum.CummingStarted, 0.75
             )
 
-            -- CummingStarted is the player ejaculation event. Play the same
-            -- start-category sound once when the event first becomes recent.
+            -- CummingStarted is the player's ejaculation event.
+            -- Start a 3-5 clip sequence only on the rising edge of the event.
             if player_cumming_event_recent and not was_player_cumming_event_recent then
-                local played = play_random("cummingStart", VOLUME_CUMMING, controller)
-                if played then
-                    log("Player ejaculation detected; playing cumming/start vocalization.")
-                else
-                    log("Player ejaculation detected, but no sounds were loaded in cumming/start/.")
-                end
+                log("Player ejaculation detected; starting 3-5 clip vocalization sequence.")
+                play_player_cumming_sequence(controller)
             end
             was_player_cumming_event_recent = player_cumming_event_recent
 
