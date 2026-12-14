@@ -3,7 +3,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "0.3.0"
+local MOD_VERSION = "1.0.1"
 
 -- Volumes increased from the previous version.
 local VOLUME_BREATH = 0.65
