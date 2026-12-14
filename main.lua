@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.1.1"
+local MOD_VERSION = "1.2.0"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -319,10 +319,27 @@ local function calculate_pleasure_threshold(pleasure)
     return PLEASURE_BASE_LOW - (normalized * threshold_range)
 end
 
-local function calculate_cluster_cooldown(pleasure)
-    local normalized = math.max(0, math.min(1, pleasure / PLEASURE_CAP))
-    return SEX_MOAN_COOLDOWN_MAX -
-        (normalized * (SEX_MOAN_COOLDOWN_MAX - SEX_MOAN_COOLDOWN_MIN))
+-- Pause after each audio clip. Faster movement produces shorter pauses.
+local function calculate_moan_gap(speed, pleasure)
+    local gap
+
+    if speed == "fast" then
+        gap = 0.25
+    elseif speed == "medium" then
+        gap = 0.55
+    elseif speed == "slow" then
+        gap = 1.00
+    else
+        gap = 0.75
+    end
+
+    -- Higher pleasure slightly increases vocalization frequency.
+    local normalized = 0
+    if pleasure ~= nil then
+        normalized = math.max(0, math.min(1, pleasure / PLEASURE_CAP))
+    end
+
+    return math.max(0.15, gap * (1 - normalized * 0.25))
 end
 
 local function wait_for_bot()
@@ -347,16 +364,8 @@ local function run_vocalization_loop()
     local was_cumming = false
     local was_interacting = false
     local elapsed_cumming = CUMMING_INTERVAL
-
-    local pleasure_check_timer = PLEASURE_CHECK_INTERVAL
-    local last_pleasure = 0
     local scene_start_cooldown = 0
-
-    local cluster_active = false
-    local cluster_count = 0
-    local cluster_delay = 0
-    local sex_moan_cooldown = 0
-
+    local next_moan_timer = 0
     local last_speed = "normal"
 
     log("Vocalization system is active.")
@@ -377,25 +386,16 @@ local function run_vocalization_loop()
                 was_interacting = false
                 was_cumming = false
                 elapsed_cumming = CUMMING_INTERVAL
-                pleasure_check_timer = PLEASURE_CHECK_INTERVAL
-                last_pleasure = pleasure or 0
                 scene_start_cooldown = 0
-                cluster_active = false
-                cluster_count = 0
-                cluster_delay = 0
-                sex_moan_cooldown = 0
+                next_moan_timer = 0
                 last_speed = "normal"
             else
                 if not was_interacting then
                     log("Intimate interaction detected.")
                     was_interacting = true
                     was_cumming = false
-                    last_pleasure = pleasure or 0
                     scene_start_cooldown = SEX_SCENE_START_COOLDOWN
-                    pleasure_check_timer = PLEASURE_CHECK_INTERVAL
-                    cluster_active = false
-                    cluster_count = 0
-                    sex_moan_cooldown = 0
+                    next_moan_timer = SEX_SCENE_START_COOLDOWN
                 end
 
                 local speed = get_fucking_speed(controller)
@@ -406,8 +406,6 @@ local function run_vocalization_loop()
 
                 if is_cumming then
                     if not was_cumming then
-                        cluster_active = false
-                        cluster_count = 0
                         play_random("cummingStart", VOLUME_CUMMING, controller)
                         elapsed_cumming = 0
                         log("Orgasm started.")
@@ -428,78 +426,33 @@ local function run_vocalization_loop()
                 if not is_cumming then
                     if scene_start_cooldown > 0 then
                         scene_start_cooldown = math.max(0, scene_start_cooldown - POLL_INTERVAL)
-                        if pleasure ~= nil then last_pleasure = pleasure end
                     else
-                        if sex_moan_cooldown > 0 then
-                            sex_moan_cooldown = math.max(0, sex_moan_cooldown - POLL_INTERVAL)
-                        end
+                        next_moan_timer = next_moan_timer - POLL_INTERVAL
 
-                        if cluster_active then
-                            cluster_delay = cluster_delay - POLL_INTERVAL
-                            if cluster_delay <= 0 then
-                                local probability = CLUSTER_PROBABILITIES[cluster_count] or 0
-                                if cluster_count < MAX_MOANS_PER_CLUSTER
-                                    and math.random() < probability then
-                                    local played, clip_length = play_random("whilePlaying", VOLUME_WHILE, controller)
-                                    if played then
-                                        cluster_count = cluster_count + 1
-                                        cluster_delay = clip_length + (CLUSTER_DELAY_MIN +
-                                            math.random() * (CLUSTER_DELAY_MAX - CLUSTER_DELAY_MIN))
-                                    else
-                                        cluster_active = false
-                                    end
-                                else
-                                    cluster_active = false
-                                    sex_moan_cooldown = calculate_cluster_cooldown(pleasure or 0)
-                                    log("Moan cluster ended after " .. tostring(cluster_count) ..
-                                        " clip(s). Cooldown: " .. string.format("%.2f", sex_moan_cooldown) .. "s.")
-                                end
-                            end
-                        else
-                            pleasure_check_timer = pleasure_check_timer - POLL_INTERVAL
-                            if pleasure_check_timer <= 0 then
-                                pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+                        if next_moan_timer <= 0 then
+                            local played, clip_length = play_random("whilePlaying", VOLUME_WHILE, controller)
 
-                                if pleasure ~= nil then
-                                    local pleasure_change = math.abs(pleasure - last_pleasure)
-                                    last_pleasure = pleasure
-                                    local required = calculate_pleasure_threshold(pleasure)
-
-                                    if pleasure_change > required
-                                        and sex_moan_cooldown <= 0
-                                        and sounds.whilePlaying ~= nil
-                                        and #sounds.whilePlaying > 0 then
-                                        local played, clip_length = play_random("whilePlaying", VOLUME_WHILE, controller)
-                                        if played then
-                                            cluster_active = true
-                                            cluster_count = 1
-                                            cluster_delay = clip_length + (CLUSTER_DELAY_MIN +
-                                                math.random() * (CLUSTER_DELAY_MAX - CLUSTER_DELAY_MIN))
-                                            log("Pleasure increase detected (" ..
-                                                string.format("%.4f", pleasure_change) ..
-                                                "); started moan cluster.")
-                                        end
-                                    end
-                                end
+                            if played then
+                                local gap = calculate_moan_gap(speed, pleasure)
+                                next_moan_timer = clip_length + gap
+                                log("Playing " .. speed .. " interaction vocalization. Next pause: " ..
+                                    string.format("%.2f", gap) .. "s.")
+                            else
+                                -- Avoid a tight retry loop if the sound files are missing.
+                                next_moan_timer = 2.0
                             end
                         end
                     end
                 else
-                    pleasure_check_timer = PLEASURE_CHECK_INTERVAL
-                    if pleasure ~= nil then last_pleasure = pleasure end
+                    next_moan_timer = math.max(next_moan_timer, 0.5)
                 end
             end
         else
             was_interacting = false
             was_cumming = false
             elapsed_cumming = CUMMING_INTERVAL
-            cluster_active = false
-            cluster_count = 0
-            cluster_delay = 0
             scene_start_cooldown = 0
-            sex_moan_cooldown = 0
-            pleasure_check_timer = PLEASURE_CHECK_INTERVAL
-            last_pleasure = 0
+            next_moan_timer = 0
             last_speed = "normal"
         end
 
