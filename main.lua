@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.3"
+local MOD_VERSION = "1.3.4"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -420,6 +420,7 @@ local function run_vocalization_loop()
     if controller == nil then return end
 
     local was_cumming = false
+    local was_player_cumming_event_recent = false
     local was_interacting = false
     local elapsed_cumming = CUMMING_INTERVAL
     local scene_start_cooldown = 0
@@ -433,6 +434,22 @@ local function run_vocalization_loop()
 
         if controller ~= nil then
             local is_cumming = safe_is_cumming(controller)
+            local player_cumming_event_recent = safe_event_is_recent(
+                controller, InteractionMemoryEventEnum.CummingStarted, 0.75
+            )
+
+            -- CummingStarted is the player ejaculation event. Play the same
+            -- start-category sound once when the event first becomes recent.
+            if player_cumming_event_recent and not was_player_cumming_event_recent then
+                local played = play_random("cummingStart", VOLUME_CUMMING, controller)
+                if played then
+                    log("Player ejaculation detected; playing cumming/start vocalization.")
+                else
+                    log("Player ejaculation detected, but no sounds were loaded in cumming/start/.")
+                end
+            end
+            was_player_cumming_event_recent = player_cumming_event_recent
+
             local is_interacting = is_intimate_interaction_active(controller)
             local pleasure = safe_get_pleasure(controller)
 
@@ -508,6 +525,7 @@ local function run_vocalization_loop()
         else
             was_interacting = false
             was_cumming = false
+            was_player_cumming_event_recent = false
             elapsed_cumming = CUMMING_INTERVAL
             scene_start_cooldown = 0
             next_moan_timer = 0
