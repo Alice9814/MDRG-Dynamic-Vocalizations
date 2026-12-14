@@ -81,148 +81,6 @@ local function play_player_cumming_sequence(controller)
     end
 end
 
-local function get_bot_controller()
-    local ok, controller = pcall(function()
-        return Live2DControllerSingleton.LuaInstance.GetReadyController("bot")
-    end)
-    if not ok then return nil end
-    return controller
-end
-
-local function safe_is_cumming(controller)
-    local ok, result = pcall(function()
-        return controller.Expression.IsCumming
-    end)
-    return ok and result == true
-end
-
-local function safe_get_brain(controller)
-    local ok, brain = pcall(function()
-        return controller.CurrentBrain
-    end)
-    if not ok then return nil end
-    return brain
-end
-
-local function safe_get_pleasure(controller)
-    local ok, pleasure = pcall(function()
-        local brain = controller.CurrentBrain
-        return brain.Pleasure
-    end)
-    if not ok or type(pleasure) ~= "number" then return nil end
-    return pleasure
-end
-
-local function safe_is_interaction_active(controller, interaction_type)
-    local ok, result = pcall(function()
-        local brain = controller.CurrentBrain
-        if brain == nil then return false end
-        local memory = brain.InteractionMemory
-        if memory == nil then return false end
-        local complex_memory = memory.GetComplexMemory(interaction_type)
-        if complex_memory == nil then return false end
-        return complex_memory.IsActiveOrRecent(0.35)
-    end)
-    return ok and result == true
-end
-
-local function safe_event_is_recent(controller, event_type, recent_time)
-    local ok, result = pcall(function()
-        local brain = controller.CurrentBrain
-        if brain == nil then return false end
-        local memory = brain.InteractionMemory
-        if memory == nil then return false end
-        local event = memory.GetSimpleMemory(event_type)
-        if event == nil then return false end
-        return event.IsRecent(recent_time or 0.45)
-    end)
-    return ok and result == true
-end
-
--- Some actions, such as clitoral rubbing and fingering, are represented
--- more reliably by their complex interaction memory than by movement events.
-local function safe_complex_interaction_is_recent(controller, interaction_type, recent_time)
-    local ok, result = pcall(function()
-        local brain = controller.CurrentBrain
-        if brain == nil then return false end
-        local memory = brain.InteractionMemory
-        if memory == nil then return false end
-        local interaction = memory.GetComplexMemory(interaction_type)
-        if interaction == nil then return false end
-        return interaction.IsActiveOrRecent(recent_time or 0.30)
-    end)
-    return ok and result == true
-end
-
--- Vocalizations require a recent action. Check specific touch interactions
--- as well as movement events, without treating the entire sex scene as active.
-local function is_intimate_interaction_active(controller)
-    if safe_complex_interaction_is_recent(controller, InteractionMemoryEnum.ClitRub, 0.30) then
-        return true
-    end
-
-    if safe_complex_interaction_is_recent(controller, InteractionMemoryEnum.Fingering, 0.30) then
-        return true
-    end
-    local movement_events = {
-        InteractionMemoryEventEnum.Insert,
-        InteractionMemoryEventEnum.FuckingSlow,
-        InteractionMemoryEventEnum.FuckingMedium,
-        InteractionMemoryEventEnum.FuckingFast,
-        InteractionMemoryEventEnum.FuckingSlowAnal,
-        InteractionMemoryEventEnum.FuckingMediumAnal,
-        InteractionMemoryEventEnum.FuckingFastAnal,
-        InteractionMemoryEventEnum.ThighjobSlow,
-        InteractionMemoryEventEnum.ThighjobMedium,
-        InteractionMemoryEventEnum.ThighjobFast,
-        InteractionMemoryEventEnum.BlowjobSlow,
-        InteractionMemoryEventEnum.BlowjobFast,
-        InteractionMemoryEventEnum.LickingTheTip,
-        InteractionMemoryEventEnum.ForcedBlowjob,
-        InteractionMemoryEventEnum.FingeringInsert,
-        InteractionMemoryEventEnum.FingeringSlow,
-        InteractionMemoryEventEnum.FingeringFast,
-        InteractionMemoryEventEnum.FingeringAnalInsert,
-        InteractionMemoryEventEnum.FingeringAnalSlow,
-        InteractionMemoryEventEnum.FingeringAnalFast
-    }
-
-    -- The game updates these memories while an action is being performed.
-    -- A short window bridges the 0.15s polling interval without allowing
-    -- the old scene state to keep triggering sounds after movement stops.
-    for _, event_type in ipairs(movement_events) do
-        if safe_event_is_recent(controller, event_type, 0.30) then
-            return true
-        end
-    end
-
-    return false
-end
-
-local function get_fucking_speed(controller)
-    -- Use the same game events for vaginal, anal and fingering movement.
-    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingFast)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingFastAnal)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringFast)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringAnalFast) then
-        return "fast"
-    end
-
-    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingMedium)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingMediumAnal)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringSlow)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringAnalSlow) then
-        return "medium"
-    end
-
-    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingSlow)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingSlowAnal) then
-        return "slow"
-    end
-
-    return "normal"
-end
-
 local function calculate_pleasure_threshold(pleasure)
     local normalized = math.max(0, math.min(1, pleasure / MDRGDV.CONFIG.PLEASURE_CAP))
     local threshold_range = MDRGDV.CONFIG.PLEASURE_BASE_LOW - MDRGDV.CONFIG.PLEASURE_BASE_HIGH
@@ -255,7 +113,7 @@ end
 local function wait_for_bot()
     local attempts = 0
     while attempts < 120 do
-        local controller = get_bot_controller()
+        local controller = MDRGDV.get_bot_controller()
         if controller ~= nil then
             MDRGDV.log("Bot controller is ready.")
             return controller
@@ -282,11 +140,11 @@ local function run_vocalization_loop()
     MDRGDV.log("Vocalization system is active.")
 
     while true do
-        controller = get_bot_controller()
+        controller = MDRGDV.get_bot_controller()
 
         if controller ~= nil then
-            local is_cumming = safe_is_cumming(controller)
-            local player_cumming_event_recent = safe_event_is_recent(
+            local is_cumming = MDRGDV.safe_is_cumming(controller)
+            local player_cumming_event_recent = MDRGDV.safe_event_is_recent(
                 controller, InteractionMemoryEventEnum.CummingStarted, 0.75
             )
 
@@ -298,8 +156,8 @@ local function run_vocalization_loop()
             end
             was_player_cumming_event_recent = player_cumming_event_recent
 
-            local is_interacting = is_intimate_interaction_active(controller)
-            local pleasure = safe_get_pleasure(controller)
+            local is_interacting = MDRGDV.is_intimate_interaction_active(controller)
+            local pleasure = MDRGDV.safe_get_pleasure(controller)
 
             if not is_interacting then
                 if was_interacting then
@@ -321,7 +179,7 @@ local function run_vocalization_loop()
                     next_moan_timer = 0
                 end
 
-                local speed = get_fucking_speed(controller)
+                local speed = MDRGDV.get_fucking_speed(controller)
                 if speed ~= last_speed then
                     last_speed = speed
                     MDRGDV.log("Detected interaction movement: " .. speed .. ".")
