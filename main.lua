@@ -395,7 +395,7 @@ local function run_vocalization_loop()
                     was_interacting = true
                     was_cumming = false
                     scene_start_cooldown = SEX_SCENE_START_COOLDOWN
-                    next_moan_timer = SEX_SCENE_START_COOLDOWN
+                    next_moan_timer = 0
                 end
 
                 local speed = get_fucking_speed(controller)
