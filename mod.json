@@ -1,0 +1,17 @@
+{
+  "name": "MDRG - Dynamic Vocalizations",
+  "description": "Native Lua mod for reactive character vocalizations.",
+  "modVersion": "0.1.0",
+  "OnGameStart": {
+    "luaScript": "",
+    "luaFiles": ["main.lua"]
+  },
+  "targetVersion": "0.97.1",
+  "languageCode": "en",
+  "doNotChangeVariablesBelowThis": {
+    "timeCreated": 639328032000000000,
+    "guid": {
+      "serializedGuid": "b7e8a91c-6d43-4f20-9a51-2c7d8e0f4b63"
+    }
+  }
+}
