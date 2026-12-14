@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.4"
+local MOD_VERSION = "1.3.5"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -105,64 +105,42 @@ local function load_all_sounds()
 end
 
 local mouth_debug_logged = false
-local mouth_control_method = nil
+local mouth_error_logged = false
 
--- In the sex scene, the controller exposed to Lua is a
--- Live2DLewdSceneController. Its mouth parameter is not directly exposed
--- through MoonSharp, even though the C# interface supports it.
--- Try the scene's public Mouth manager first, then its parameter if exposed.
+-- Use the public Live2DController API documented by MDRG.
+-- GetParamByPropertyName("ParamMouthOpen") returns the parameter object.
+-- The original C# mod writes ParameterBase.UnclampedValue every update.
 local function set_mouth_open(controller, value)
-    local ok, err = pcall(function()
-        if controller == nil then
-            error("scene controller is nil")
+    if controller == nil then
+        if not mouth_error_logged then
+            log("Lip-sync unavailable: scene controller is nil.")
+            mouth_error_logged = true
+        end
+        return false
+    end
+
+    local ok, result = pcall(function()
+        local parameter = controller:GetParamByPropertyName("ParamMouthOpen")
+        if parameter == nil then
+            error("GetParamByPropertyName returned nil for ParamMouthOpen")
         end
 
-        local mouth_manager = controller.Mouth
-        if mouth_manager == nil then
-            error("Live2DLewdSceneController.Mouth is nil or inaccessible")
-        end
-
-        if mouth_control_method == nil or mouth_control_method == "manager_open" then
-            local opened, open_error = pcall(function()
-                mouth_manager:Open(value, MOUTH_LIPSYNC_STEP * 2)
-            end)
-
-            if opened then
-                mouth_control_method = "manager_open"
-                if not mouth_debug_logged then
-                    log("Mouth control connected through Live2DLewdSceneController.Mouth:Open().")
-                    mouth_debug_logged = true
-                end
-                return
-            end
-
-            if mouth_control_method == "manager_open" then
-                error("Mouth:Open stopped working: " .. tostring(open_error))
-            end
-        end
-
-        if mouth_control_method == nil or mouth_control_method == "manager_parameter" then
-            local parameter = mouth_manager.ParamMouthOpen
-            if parameter ~= nil then
-                parameter.UnclampedValue = value
-                mouth_control_method = "manager_parameter"
-                if not mouth_debug_logged then
-                    log("Mouth control connected through Mouth.ParamMouthOpen.")
-                    mouth_debug_logged = true
-                end
-                return
-            end
-        end
-
-        error("Mouth manager exists, but neither Mouth:Open() nor Mouth.ParamMouthOpen is exposed to Lua")
+        parameter.UnclampedValue = value
+        return true
     end)
 
     if not ok then
-        if not mouth_debug_logged then
-            log("Mouth manager control failed: " .. tostring(err))
-            mouth_debug_logged = true
+        if not mouth_error_logged then
+            log("Lip-sync parameter access failed: " .. tostring(result))
+            log("Expected API: Live2DController:GetParamByPropertyName('ParamMouthOpen').UnclampedValue")
+            mouth_error_logged = true
         end
         return false
+    end
+
+    if not mouth_debug_logged then
+        log("Lip-sync connected through GetParamByPropertyName('ParamMouthOpen').")
+        mouth_debug_logged = true
     end
 
     return true
