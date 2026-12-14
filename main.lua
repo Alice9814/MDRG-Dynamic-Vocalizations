@@ -25,10 +25,12 @@ local CLUSTER_DELAY_MAX = 0.20
 local SEX_MOAN_COOLDOWN_MIN = 1.5
 local SEX_MOAN_COOLDOWN_MAX = 5.0
 
-local MOUTH_OPEN_VALUE = 0.85
-local MOUTH_CLOSED_VALUE = 0.08
-local MOUTH_LIPSYNC_STEP = 0.06
-local MOUTH_LIPSYNC_RATE = 4.2
+-- Simple open/close movement while a vocalization is playing (no lip-sync).
+local MOUTH_OPEN_VALUE = 1.0
+local MOUTH_CLOSED_VALUE = 0.0
+local MOUTH_ANIMATION_STEP = 0.05
+local MOUTH_OPEN_DURATION = 0.24
+local MOUTH_CLOSED_DURATION = 0.18
 local MOUTH_FALLBACK_DURATION = 0.8
 
 local player_cumming_sequence_running = false
@@ -128,15 +130,13 @@ local mouth_animation_running = false
 local mouth_animation_remaining = 0
 local mouth_animation_controller = nil
 
--- Follow the same route used by the original C# MoanMod:
--- ModelBrain.ConnectedController -> ILive2DController_Mouth.ParamMouthOpen.
--- The Lua runtime exposes ParamMouthOpen on the concrete scene controller.
+-- Usa a mesma rota do mod C#: CurrentBrain.ConnectedController.ParamMouthOpen.
 local function set_mouth_open(controller, value)
     if controller == nil then return false end
 
     local ok, err = pcall(function()
-        local brain = controller.CurrentBrain
         local mouth_controller = controller
+        local brain = controller.CurrentBrain
 
         if brain ~= nil and brain.ConnectedController ~= nil then
             mouth_controller = brain.ConnectedController
@@ -144,7 +144,7 @@ local function set_mouth_open(controller, value)
 
         local parameter = mouth_controller.ParamMouthOpen
         if parameter == nil then
-            error("ConnectedController.ParamMouthOpen returned nil")
+            error("ParamMouthOpen is nil on the active Live2D controller")
         end
 
         parameter.UnclampedValue = value
@@ -152,14 +152,14 @@ local function set_mouth_open(controller, value)
 
     if not ok then
         if not mouth_error_logged then
-            log("Lip-sync could not access ConnectedController.ParamMouthOpen: " .. tostring(err))
+            log("Could not change mouth parameter: " .. tostring(err))
             mouth_error_logged = true
         end
         return false
     end
 
     if not mouth_debug_logged then
-        log("Lip-sync connected through CurrentBrain.ConnectedController.ParamMouthOpen.")
+        log("Mouth control connected through ParamMouthOpen.")
         mouth_debug_logged = true
     end
 
@@ -176,9 +176,7 @@ local function get_clip_length(clip)
     return duration
 end
 
--- A single mouth controller loop writes the parameter repeatedly while a
--- sound is active. This mirrors the original mod's per-frame ApplyToLive2D,
--- instead of starting independent coroutines that can fight each other.
+-- Abre e fecha a boca em intervalos fixos durante o áudio; não acompanha o som.
 local function animate_mouth_for_sound(controller, clip)
     local duration = get_clip_length(clip)
     mouth_animation_remaining = math.max(mouth_animation_remaining, duration)
@@ -189,25 +187,32 @@ local function animate_mouth_for_sound(controller, clip)
 
     local ok, err = pcall(function()
         ModUtilities.StartCoroutine(function()
-            local step = 0.025
+            local phase_elapsed = 0
+            local is_open = true
+            local phase_duration = MOUTH_OPEN_DURATION
 
             while mouth_animation_remaining > 0 do
                 local active_controller = mouth_animation_controller
-                local wave = (math.sin((duration - mouth_animation_remaining) *
-                    MOUTH_LIPSYNC_RATE * math.pi * 2) + 1) * 0.5
-                local value = MOUTH_CLOSED_VALUE +
-                    ((MOUTH_OPEN_VALUE - MOUTH_CLOSED_VALUE) * wave)
-
                 if active_controller ~= nil then
-                    set_mouth_open(active_controller, value)
+                    set_mouth_open(active_controller,
+                        is_open and MOUTH_OPEN_VALUE or MOUTH_CLOSED_VALUE)
                 end
 
-                mouth_animation_remaining = math.max(0, mouth_animation_remaining - step)
-                coroutine.yield(ModUtilities.WaitForSeconds(step))
+                coroutine.yield(ModUtilities.WaitForSeconds(MOUTH_ANIMATION_STEP))
+                mouth_animation_remaining = math.max(
+                    0, mouth_animation_remaining - MOUTH_ANIMATION_STEP
+                )
+
+                phase_elapsed = phase_elapsed + MOUTH_ANIMATION_STEP
+                if phase_elapsed >= phase_duration then
+                    phase_elapsed = 0
+                    is_open = not is_open
+                    phase_duration = is_open and MOUTH_OPEN_DURATION or MOUTH_CLOSED_DURATION
+                end
             end
 
             if mouth_animation_controller ~= nil then
-                set_mouth_open(mouth_animation_controller, 0)
+                set_mouth_open(mouth_animation_controller, MOUTH_CLOSED_VALUE)
             end
 
             mouth_animation_controller = nil
