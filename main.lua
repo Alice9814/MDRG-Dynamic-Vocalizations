@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.1"
+local MOD_VERSION = "1.3.2"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -104,21 +104,64 @@ local function load_all_sounds()
     })
 end
 
-local function set_mouth_open(controller, value)
-    -- The original MDRG MoanMod writes to ParamMouthOpen.UnclampedValue.
-    -- ParamForceMouthOpen.Value is not the correct mouth-control path here.
-    local ok, err = pcall(function()
-        if controller == nil or controller.ParamMouthOpen == nil then
-            error("ParamMouthOpen is unavailable on the current controller")
-        end
-        controller.ParamMouthOpen.UnclampedValue = value
+local mouth_debug_logged = false
+
+local function get_mouth_controller(controller)
+    local ok, mouth_controller = pcall(function()
+        if controller == nil then return nil end
+
+        -- Match the original MDRG MoanMod path:
+        -- ModelBrain.ConnectedController -> ILive2DController_Mouth.
+        local brain = controller.CurrentBrain
+        if brain == nil then return nil end
+
+        local connected = brain.ConnectedController
+        if connected == nil then return nil end
+
+        return connected
     end)
 
     if not ok then
-        log("Could not write ParamMouthOpen.UnclampedValue: " .. tostring(err))
+        if not mouth_debug_logged then
+            log("Could not get ModelBrain.ConnectedController: " .. tostring(mouth_controller))
+            mouth_debug_logged = true
+        end
+        return nil
     end
 
-    return ok
+    return mouth_controller
+end
+
+local function set_mouth_open(controller, value)
+    local ok, err = pcall(function()
+        local mouth_controller = get_mouth_controller(controller)
+        if mouth_controller == nil then
+            error("ModelBrain.ConnectedController is nil")
+        end
+
+        local mouth_parameter = mouth_controller.ParamMouthOpen
+        if mouth_parameter == nil then
+            error("ConnectedController.ParamMouthOpen is nil")
+        end
+
+        -- This is the exact property used by the original MDRG MoanMod.
+        mouth_parameter.UnclampedValue = value
+    end)
+
+    if not ok then
+        if not mouth_debug_logged then
+            log("Mouth parameter write failed: " .. tostring(err))
+            mouth_debug_logged = true
+        end
+        return false
+    end
+
+    if not mouth_debug_logged then
+        log("Mouth control connected successfully through ModelBrain.ConnectedController.ParamMouthOpen.")
+        mouth_debug_logged = true
+    end
+
+    return true
 end
 
 local function get_clip_length(clip)
