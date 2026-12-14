@@ -10,7 +10,7 @@
 --   sounds/cumming/end   -> orgasm end
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "0.2.0"
+local MOD_VERSION = "0.2.1"
 
 local VOLUME_BREATH = 0.45
 local VOLUME_WHILE = 0.55
@@ -68,49 +68,49 @@ end
 
 local function load_all_sounds()
     load_sound_group("breath", "sounds/breath", {
-        "Moaning breath 1.wav",
-        "Moaning breath 2.wav",
-        "Moaning breath 3.wav",
-        "Moaning breath 4.wav"
+        "Moaning breath 1.ogg",
+        "Moaning breath 2.ogg",
+        "Moaning breath 3.ogg",
+        "Moaning breath 4.ogg"
     })
 
     load_sound_group("whilePlaying", "sounds/while", {
-        "Moan 12.wav",
-        "Moan 15.wav",
-        "Moan 17.wav",
-        "Moan 4.wav",
-        "Moan 5.wav",
-        "Moan 6.wav",
-        "Moan 7.wav",
-        "Moan 8.wav",
-        "Moan 9.wav"
+        "Moan 12.ogg",
+        "Moan 15.ogg",
+        "Moan 17.ogg",
+        "Moan 4.ogg",
+        "Moan 5.ogg",
+        "Moan 6.ogg",
+        "Moan 7.ogg",
+        "Moan 8.ogg",
+        "Moan 9.ogg"
     })
 
     load_sound_group("cummingStart", "sounds/cumming/start", {
-        "Moan 10.wav",
-        "Moan 11.wav",
-        "Moan 13.wav",
-        "Moan 14.wav",
-        "Moan 20.wav"
+        "Moan 10.ogg",
+        "Moan 11.ogg",
+        "Moan 13.ogg",
+        "Moan 14.ogg",
+        "Moan 20.ogg"
     })
 
     load_sound_group("cummingWhile", "sounds/cumming/while", {
-        "Moaning 1.wav",
-        "Moaning 2.wav",
-        "Moaning 3.wav",
-        "Moaning 4.wav",
-        "Moaning 5.wav",
-        "Moaning 6.wav",
-        "Moaning 7.wav",
-        "Moaning 8.wav",
-        "Moaning goran 2.wav",
-        "Moaning groan 1.wav"
+        "Moaning 1.ogg",
+        "Moaning 2.ogg",
+        "Moaning 3.ogg",
+        "Moaning 4.ogg",
+        "Moaning 5.ogg",
+        "Moaning 6.ogg",
+        "Moaning 7.ogg",
+        "Moaning 8.ogg",
+        "Moaning goran 2.ogg",
+        "Moaning groan 1.ogg"
     })
 
     load_sound_group("cummingEnd", "sounds/cumming/end", {
-        "Moan 16.wav",
-        "Moan 2.wav",
-        "Moan 3.wav"
+        "Moan 16.ogg",
+        "Moan 2.ogg",
+        "Moan 3.ogg"
     })
 end
 
