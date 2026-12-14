@@ -531,22 +531,54 @@ local function run_vocalization_loop()
 
                 if is_cumming then
                     if not was_cumming then
-                        play_random("cummingStart", VOLUME_CUMMING, controller)
+                        if not player_cumming_sequence_running then
+                            play_random("cummingStart", VOLUME_CUMMING, controller)
+                        end
                         elapsed_cumming = 0
                         log("Orgasm started.")
                     else
                         elapsed_cumming = elapsed_cumming + POLL_INTERVAL
                         if elapsed_cumming >= CUMMING_INTERVAL then
-                            play_random("cummingWhile", VOLUME_CUMMING, controller)
+                            if not player_cumming_sequence_running then
+                                play_random("cummingWhile", VOLUME_CUMMING, controller)
+                            end
                             elapsed_cumming = 0
                         end
                     end
                 elseif was_cumming then
-                    play_random("cummingEnd", VOLUME_CUMMING, controller)
+                    if not player_cumming_sequence_running then
+                        play_random("cummingEnd", VOLUME_CUMMING, controller)
+                    end
                     log("Orgasm ended.")
                     elapsed_cumming = CUMMING_INTERVAL
                 end
                 was_cumming = is_cumming
+
+                if not is_cumming then
+                    if player_cumming_sequence_running then
+                        -- Keep other vocalizations silent during the player's five-clip sequence.
+                        next_moan_timer = 0.5
+                    elseif scene_start_cooldown > 0 then
+                        scene_start_cooldown = math.max(0, scene_start_cooldown - POLL_INTERVAL)
+                    else
+                        next_moan_timer = next_moan_timer - POLL_INTERVAL
+
+                        if next_moan_timer <= 0 then
+                            local played, clip_length = play_random("whilePlaying", VOLUME_WHILE, controller)
+
+                            if played then
+                                local gap = calculate_moan_gap(speed, pleasure)
+                                next_moan_timer = clip_length + gap
+                                log("Playing " .. speed .. " interaction vocalization. Next pause: " ..
+                                    string.format("%.2f", gap) .. "s.")
+                            else
+                                next_moan_timer = 2.0
+                            end
+                        end
+                    end
+                else
+                    next_moan_timer = math.max(next_moan_timer, 0.5)
+                end
 
                 if not is_cumming then
                     if scene_start_cooldown > 0 then
