@@ -8,9 +8,9 @@ local player_cumming_sequence_running = false
 
 local function probe_ui_capabilities()
     local names = { "GameObject", "Transform", "Object", "UnityEngine", "CommonButtonHandler", "PopupChoice", "PooledPrefabReference", "Button", "Canvas", "RectTransform" }
-    MDRGDV.MDRGDV.log("---- Lua UI capability probe ----")
+    MDRGDV.log("---- Lua UI capability probe ----")
     for _, name in ipairs(names) do
-        MDRGDV.MDRGDV.log(name .. " global: " .. type(_G[name]))
+        MDRGDV.log(name .. " global: " .. type(_G[name]))
     end
     local ok, result = pcall(function()
         local overlay = UiOverlay.Instance
@@ -19,9 +19,9 @@ local function probe_ui_capabilities()
         if button == nil then return "commonButton is nil" end
         return "commonButton exists; Lua type: " .. type(button)
     end)
-    if ok then MDRGDV.MDRGDV.log("Native button probe: " .. tostring(result))
-    else MDRGDV.MDRGDV.log("Native button probe failed: " .. tostring(result)) end
-    MDRGDV.MDRGDV.log("---- End UI capability probe ----")
+    if ok then MDRGDV.log("Native button probe: " .. tostring(result))
+    else MDRGDV.log("Native button probe failed: " .. tostring(result)) end
+    MDRGDV.log("---- End UI capability probe ----")
 end
 
 
