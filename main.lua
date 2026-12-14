@@ -130,40 +130,106 @@ local mouth_animation_running = false
 local mouth_animation_remaining = 0
 local mouth_animation_controller = nil
 
--- Usa a mesma rota do mod C#: CurrentBrain.ConnectedController.ParamMouthOpen.
-local function set_mouth_open(controller, value)
-    if controller == nil then return false end
+-- Testa primeiro o parâmetro diretamente e depois a busca documentada
+-- GetParamByPropertyName. Também registra as hit areas da boca para diagnóstico.
+local mouth_hit_areas_logged = false
 
-    local ok, err = pcall(function()
-        local mouth_controller = controller
-        local brain = controller.CurrentBrain
+local function inspect_mouth_hit_areas(controller)
+    if mouth_hit_areas_logged or controller == nil then return end
+    mouth_hit_areas_logged = true
 
-        if brain ~= nil and brain.ConnectedController ~= nil then
-            mouth_controller = brain.ConnectedController
+    local ok, result = pcall(function()
+        local open_part = controller.HitAreaOpenMouth
+        local close_part = controller.HitAreaCloseMouth
+        local mouth_manager = controller.Mouth
+
+        log("Mouth hit-area probe:")
+        log("HitAreaOpenMouth: " .. tostring(open_part))
+        log("HitAreaCloseMouth: " .. tostring(close_part))
+        log("Mouth manager: " .. tostring(mouth_manager))
+
+        if open_part ~= nil then
+            log("Open hit area GameObject: " .. tostring(open_part.GameObject))
+            log("Open hit area drawable: " .. tostring(open_part.CubismDrawable))
         end
 
-        local parameter = mouth_controller.ParamMouthOpen
-        if parameter == nil then
-            error("ParamMouthOpen is nil on the active Live2D controller")
+        if close_part ~= nil then
+            log("Close hit area GameObject: " .. tostring(close_part.GameObject))
+            log("Close hit area drawable: " .. tostring(close_part.CubismDrawable))
         end
-
-        parameter.UnclampedValue = value
     end)
 
     if not ok then
-        if not mouth_error_logged then
-            log("Could not change mouth parameter: " .. tostring(err))
-            mouth_error_logged = true
+        log("Mouth hit-area probe failed: " .. tostring(result))
+    end
+end
+
+local function set_mouth_open(controller, value)
+    if controller == nil then return false end
+
+    inspect_mouth_hit_areas(controller)
+
+    local candidates = { controller }
+    local connected_controller = nil
+
+    pcall(function()
+        local brain = controller.CurrentBrain
+        if brain ~= nil then
+            connected_controller = brain.ConnectedController
         end
-        return false
+    end)
+
+    if connected_controller ~= nil and connected_controller ~= controller then
+        table.insert(candidates, connected_controller)
     end
 
-    if not mouth_debug_logged then
-        log("Mouth control connected through ParamMouthOpen.")
-        mouth_debug_logged = true
+    local last_error = "No compatible mouth parameter was found."
+
+    for _, mouth_controller in ipairs(candidates) do
+        -- Caminho 1: acesso direto, caso o controlador exponha a interface.
+        local direct_ok, direct_error = pcall(function()
+            local parameter = mouth_controller.ParamMouthOpen
+            if parameter == nil then
+                error("ParamMouthOpen is nil")
+            end
+            parameter.UnclampedValue = value
+        end)
+
+        if direct_ok then
+            if not mouth_debug_logged then
+                log("Mouth control connected through ParamMouthOpen.")
+                mouth_debug_logged = true
+            end
+            return true
+        end
+        last_error = tostring(direct_error)
+
+        -- Caminho 2: método documentado na classe base Live2DController.
+        local lookup_ok, lookup_error = pcall(function()
+            local parameter = mouth_controller.GetParamByPropertyName("ParamMouthOpen")
+            if parameter == nil then
+                error("GetParamByPropertyName returned nil for ParamMouthOpen")
+            end
+            parameter.UnclampedValue = value
+        end)
+
+        if lookup_ok then
+            if not mouth_debug_logged then
+                log("Mouth control connected through GetParamByPropertyName.")
+                mouth_debug_logged = true
+            end
+            return true
+        end
+        last_error = tostring(lookup_error)
     end
 
-    return true
+    if not mouth_error_logged then
+        log("Could not change mouth parameter: " .. last_error)
+        log("Hit areas were inspected, but no documented click/press method is exposed for them.")
+        mouth_error_logged = true
+    end
+
+    return false
 end
 
 local function get_clip_length(clip)
