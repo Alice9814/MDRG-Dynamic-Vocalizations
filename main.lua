@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.2.2"
+local MOD_VERSION = "1.2.3"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -220,10 +220,31 @@ local function safe_event_is_recent(controller, event_type, recent_time)
     return ok and result == true
 end
 
--- Vocalizations require a recent movement/action event.
--- Complex interaction memories can remain active while the player is idle
--- inside a sex scene, so they must not be used as the vocalization trigger.
+-- Some actions, such as clitoral rubbing and fingering, are represented
+-- more reliably by their complex interaction memory than by movement events.
+local function safe_complex_interaction_is_recent(controller, interaction_type, recent_time)
+    local ok, result = pcall(function()
+        local brain = controller.CurrentBrain
+        if brain == nil then return false end
+        local memory = brain.InteractionMemory
+        if memory == nil then return false end
+        local interaction = memory.GetComplexMemory(interaction_type)
+        if interaction == nil then return false end
+        return interaction.IsActiveOrRecent(recent_time or 0.30)
+    end)
+    return ok and result == true
+end
+
+-- Vocalizations require a recent action. Check specific touch interactions
+-- as well as movement events, without treating the entire sex scene as active.
 local function is_intimate_interaction_active(controller)
+    if safe_complex_interaction_is_recent(controller, InteractionMemoryEnum.ClitRub, 0.30) then
+        return true
+    end
+
+    if safe_complex_interaction_is_recent(controller, InteractionMemoryEnum.Fingering, 0.30) then
+        return true
+    end
     local movement_events = {
         InteractionMemoryEventEnum.Insert,
         InteractionMemoryEventEnum.FuckingSlow,
