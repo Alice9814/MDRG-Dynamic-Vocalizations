@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.2"
+local MOD_VERSION = "1.3.3"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -105,60 +105,64 @@ local function load_all_sounds()
 end
 
 local mouth_debug_logged = false
+local mouth_control_method = nil
 
-local function get_mouth_controller(controller)
-    local ok, mouth_controller = pcall(function()
-        if controller == nil then return nil end
-
-        -- Match the original MDRG MoanMod path:
-        -- ModelBrain.ConnectedController -> ILive2DController_Mouth.
-        local brain = controller.CurrentBrain
-        if brain == nil then return nil end
-
-        local connected = brain.ConnectedController
-        if connected == nil then return nil end
-
-        return connected
-    end)
-
-    if not ok then
-        if not mouth_debug_logged then
-            log("Could not get ModelBrain.ConnectedController: " .. tostring(mouth_controller))
-            mouth_debug_logged = true
-        end
-        return nil
-    end
-
-    return mouth_controller
-end
-
+-- In the sex scene, the controller exposed to Lua is a
+-- Live2DLewdSceneController. Its mouth parameter is not directly exposed
+-- through MoonSharp, even though the C# interface supports it.
+-- Try the scene's public Mouth manager first, then its parameter if exposed.
 local function set_mouth_open(controller, value)
     local ok, err = pcall(function()
-        local mouth_controller = get_mouth_controller(controller)
-        if mouth_controller == nil then
-            error("ModelBrain.ConnectedController is nil")
+        if controller == nil then
+            error("scene controller is nil")
         end
 
-        local mouth_parameter = mouth_controller.ParamMouthOpen
-        if mouth_parameter == nil then
-            error("ConnectedController.ParamMouthOpen is nil")
+        local mouth_manager = controller.Mouth
+        if mouth_manager == nil then
+            error("Live2DLewdSceneController.Mouth is nil or inaccessible")
         end
 
-        -- This is the exact property used by the original MDRG MoanMod.
-        mouth_parameter.UnclampedValue = value
+        if mouth_control_method == nil or mouth_control_method == "manager_open" then
+            local opened, open_error = pcall(function()
+                mouth_manager:Open(value, MOUTH_LIPSYNC_STEP * 2)
+            end)
+
+            if opened then
+                mouth_control_method = "manager_open"
+                if not mouth_debug_logged then
+                    log("Mouth control connected through Live2DLewdSceneController.Mouth:Open().")
+                    mouth_debug_logged = true
+                end
+                return
+            end
+
+            if mouth_control_method == "manager_open" then
+                error("Mouth:Open stopped working: " .. tostring(open_error))
+            end
+        end
+
+        if mouth_control_method == nil or mouth_control_method == "manager_parameter" then
+            local parameter = mouth_manager.ParamMouthOpen
+            if parameter ~= nil then
+                parameter.UnclampedValue = value
+                mouth_control_method = "manager_parameter"
+                if not mouth_debug_logged then
+                    log("Mouth control connected through Mouth.ParamMouthOpen.")
+                    mouth_debug_logged = true
+                end
+                return
+            end
+        end
+
+        error("Mouth manager exists, but neither Mouth:Open() nor Mouth.ParamMouthOpen is exposed to Lua")
     end)
 
     if not ok then
         if not mouth_debug_logged then
-            log("Mouth parameter write failed: " .. tostring(err))
+            log("Mouth manager control failed: " .. tostring(err))
             mouth_debug_logged = true
         end
         return false
-    end
-
-    if not mouth_debug_logged then
-        log("Mouth control connected successfully through ModelBrain.ConnectedController.ParamMouthOpen.")
-        mouth_debug_logged = true
     end
 
     return true
