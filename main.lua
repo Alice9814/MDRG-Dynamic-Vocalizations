@@ -1,7 +1,7 @@
 -- MDRG - Dynamic Vocalizations
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.7"
+local MOD_VERSION = "1.3.8"
 
 local VOLUME_BREATH = 0.85
 local VOLUME_WHILE = 1
@@ -124,67 +124,42 @@ end
 
 local mouth_debug_logged = false
 local mouth_error_logged = false
+local mouth_animation_running = false
+local mouth_animation_remaining = 0
+local mouth_animation_controller = nil
 
--- The original MoanMod uses ILive2DController_Mouth.ParamMouthOpen.
--- MDRG exposes ParamMouthOpen directly on the active Live2D scene controller.
--- GetParamByPropertyName is not part of the documented Lua API.
+-- Follow the same route used by the original C# MoanMod:
+-- ModelBrain.ConnectedController -> ILive2DController_Mouth.ParamMouthOpen.
+-- The Lua runtime exposes ParamMouthOpen on the concrete scene controller.
 local function set_mouth_open(controller, value)
-    if controller == nil then
-        if not mouth_error_logged then
-            log("Lip-sync unavailable: scene controller is nil.")
-            mouth_error_logged = true
+    if controller == nil then return false end
+
+    local ok, err = pcall(function()
+        local brain = controller.CurrentBrain
+        local mouth_controller = controller
+
+        if brain ~= nil and brain.ConnectedController ~= nil then
+            mouth_controller = brain.ConnectedController
         end
-        return false
-    end
 
-    -- ParamForceMouthOpen exists on some scene controllers (notably the
-    -- blowjob controller). ParamMouthOpen is exposed by the general mouth
-    -- interface. Try both because the game may overwrite the normal parameter.
-    local wrote_force = false
-    local wrote_normal = false
-    local force_error = nil
-    local normal_error = nil
-
-    local ok_force, force_result = pcall(function()
-        local parameter = controller.ParamForceMouthOpen
+        local parameter = mouth_controller.ParamMouthOpen
         if parameter == nil then
-            error("controller.ParamForceMouthOpen returned nil")
+            error("ConnectedController.ParamMouthOpen returned nil")
         end
-        parameter.UnclampedValue = value
-        return true
-    end)
-    if ok_force then
-        wrote_force = true
-    else
-        force_error = force_result
-    end
 
-    local ok_normal, normal_result = pcall(function()
-        local parameter = controller.ParamMouthOpen
-        if parameter == nil then
-            error("controller.ParamMouthOpen returned nil")
-        end
         parameter.UnclampedValue = value
-        return true
     end)
-    if ok_normal then
-        wrote_normal = true
-    else
-        normal_error = normal_result
-    end
 
-    if not wrote_force and not wrote_normal then
+    if not ok then
         if not mouth_error_logged then
-            log("Lip-sync parameter access failed. Force: " .. tostring(force_error))
-            log("Lip-sync parameter access failed. Normal: " .. tostring(normal_error))
+            log("Lip-sync could not access ConnectedController.ParamMouthOpen: " .. tostring(err))
             mouth_error_logged = true
         end
         return false
     end
 
     if not mouth_debug_logged then
-        log("Lip-sync connected. ParamForceMouthOpen=" .. tostring(wrote_force) ..
-            ", ParamMouthOpen=" .. tostring(wrote_normal) .. ".")
+        log("Lip-sync connected through CurrentBrain.ConnectedController.ParamMouthOpen.")
         mouth_debug_logged = true
     end
 
@@ -201,33 +176,49 @@ local function get_clip_length(clip)
     return duration
 end
 
+-- A single mouth controller loop writes the parameter repeatedly while a
+-- sound is active. This mirrors the original mod's per-frame ApplyToLive2D,
+-- instead of starting independent coroutines that can fight each other.
 local function animate_mouth_for_sound(controller, clip)
     local duration = get_clip_length(clip)
+    mouth_animation_remaining = math.max(mouth_animation_remaining, duration)
+    mouth_animation_controller = controller
+
+    if mouth_animation_running then return end
+    mouth_animation_running = true
 
     local ok, err = pcall(function()
         ModUtilities.StartCoroutine(function()
-            local elapsed = 0
+            local step = 0.025
 
-            -- Pulse the mouth while the sound plays. This is timed lip-sync:
-            -- it follows the clip duration, but does not analyze audio amplitude.
-            while elapsed < duration do
-                local wave = (math.sin(elapsed * MOUTH_LIPSYNC_RATE * math.pi * 2) + 1) * 0.5
-                local mouth_value = MOUTH_CLOSED_VALUE +
+            while mouth_animation_remaining > 0 do
+                local active_controller = mouth_animation_controller
+                local wave = (math.sin((duration - mouth_animation_remaining) *
+                    MOUTH_LIPSYNC_RATE * math.pi * 2) + 1) * 0.5
+                local value = MOUTH_CLOSED_VALUE +
                     ((MOUTH_OPEN_VALUE - MOUTH_CLOSED_VALUE) * wave)
 
-                if not set_mouth_open(controller, mouth_value) then
-                    error("Could not set ParamForceMouthOpen")
+                if active_controller ~= nil then
+                    set_mouth_open(active_controller, value)
                 end
 
-                coroutine.yield(ModUtilities.WaitForSeconds(MOUTH_LIPSYNC_STEP))
-                elapsed = elapsed + MOUTH_LIPSYNC_STEP
+                mouth_animation_remaining = math.max(0, mouth_animation_remaining - step)
+                coroutine.yield(ModUtilities.WaitForSeconds(step))
             end
 
-            set_mouth_open(controller, 0)
+            if mouth_animation_controller ~= nil then
+                set_mouth_open(mouth_animation_controller, 0)
+            end
+
+            mouth_animation_controller = nil
+            mouth_animation_running = false
         end)
     end)
 
     if not ok then
+        mouth_animation_running = false
+        mouth_animation_remaining = 0
+        mouth_animation_controller = nil
         log("Mouth animation could not be started: " .. tostring(err))
     end
 end
