@@ -30,7 +30,7 @@ function MDRGDV.add_sound(category, path)
         return
     end
 
-    table.insert(sounds[category], clip_or_error)
+    table.insert(MDRGDV.sounds[category], clip_or_error)
 end
 
 function MDRGDV.load_sound_group(category, folder, filenames)
