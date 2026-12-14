@@ -31,6 +31,8 @@ local MOUTH_LIPSYNC_STEP = 0.06
 local MOUTH_LIPSYNC_RATE = 4.2
 local MOUTH_FALLBACK_DURATION = 0.8
 
+local player_cumming_sequence_running = false
+
 local sounds = {
     breath = {},
     whilePlaying = {},
@@ -236,35 +238,47 @@ local function play_player_cumming_sequence(controller)
     end
 
     -- Always play five clips. If one folder is empty, reuse the other group.
+    if player_cumming_sequence_running then
+        log("Player ejaculation sequence is already running; duplicate trigger ignored.")
+        return
+    end
+
+    player_cumming_sequence_running = true
     local started, start_error = pcall(function()
         ModUtilities.StartCoroutine(function()
             local played_count = 0
+            local sequence_ok, sequence_error = pcall(function()
+                while played_count < 5 do
+                    local category
+                    if played_count == 0 and #start_group > 0 then
+                        category = "cummingStart"
+                    elseif #while_group > 0 then
+                        category = "cummingWhile"
+                    else
+                        category = "cummingStart"
+                    end
 
-            while played_count < 5 do
-                local category
-                if played_count == 0 and #start_group > 0 then
-                    category = "cummingStart"
-                elseif #while_group > 0 then
-                    category = "cummingWhile"
-                else
-                    category = "cummingStart"
+                    local played, duration = play_random(category, VOLUME_CUMMING, controller)
+                    if not played then break end
+
+                    played_count = played_count + 1
+                    if played_count < 5 then
+                        coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
+                    end
                 end
+            end)
 
-                local played, duration = play_random(category, VOLUME_CUMMING, controller)
-                if not played then break end
-
-                played_count = played_count + 1
-                if played_count < 5 then
-                    coroutine.yield(ModUtilities.WaitForSeconds(duration + 0.12))
-                end
+            player_cumming_sequence_running = false
+            if not sequence_ok then
+                log("Player cumming sequence error: " .. tostring(sequence_error))
             end
-
             log("Player ejaculation vocalization sequence finished (" ..
                 tostring(played_count) .. "/5 clips).")
         end)
     end)
 
     if not started then
+        player_cumming_sequence_running = false
         log("Could not start player cumming sequence: " .. tostring(start_error))
     end
 end
