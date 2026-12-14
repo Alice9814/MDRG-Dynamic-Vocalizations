@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.2.1"
+local MOD_VERSION = "1.2.2"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -220,50 +220,38 @@ local function safe_event_is_recent(controller, event_type, recent_time)
     return ok and result == true
 end
 
--- Only vocalize while an actual intimate interaction is active.
--- ControllerEnum is deliberately NOT used as the scene gate: values such as
--- Interaction can also be present during ordinary, non-sexual gameplay.
+-- Vocalizations require a recent movement/action event.
+-- Complex interaction memories can remain active while the player is idle
+-- inside a sex scene, so they must not be used as the vocalization trigger.
 local function is_intimate_interaction_active(controller)
-    local interaction_types = {
-        InteractionMemoryEnum.CockInside,
-        InteractionMemoryEnum.CockOutside,
-        InteractionMemoryEnum.Blowjob,
-        InteractionMemoryEnum.Fucking,
-        InteractionMemoryEnum.Thighjob,
-        InteractionMemoryEnum.Fingering,
-        InteractionMemoryEnum.FingeringAnus,
-        InteractionMemoryEnum.PussySpread,
-        InteractionMemoryEnum.AnusSpread,
-        InteractionMemoryEnum.NipplePull,
-        InteractionMemoryEnum.NippleSuck,
-        InteractionMemoryEnum.BoobsFondle,
-        InteractionMemoryEnum.AssFondle,
-        InteractionMemoryEnum.AssGrab,
-        InteractionMemoryEnum.ClitRub,
-        InteractionMemoryEnum.EatingOutPussy,
-        InteractionMemoryEnum.EatingOutAss
-    }
-
-    for _, interaction_type in ipairs(interaction_types) do
-        if safe_is_interaction_active(controller, interaction_type) then
-            return true
-        end
-    end
-
-    -- Recent fingering events cover brief transitions between interaction states.
-    local fingering_events = {
+    local movement_events = {
+        InteractionMemoryEventEnum.Insert,
+        InteractionMemoryEventEnum.FuckingSlow,
+        InteractionMemoryEventEnum.FuckingMedium,
+        InteractionMemoryEventEnum.FuckingFast,
+        InteractionMemoryEventEnum.FuckingSlowAnal,
+        InteractionMemoryEventEnum.FuckingMediumAnal,
+        InteractionMemoryEventEnum.FuckingFastAnal,
+        InteractionMemoryEventEnum.ThighjobSlow,
+        InteractionMemoryEventEnum.ThighjobMedium,
+        InteractionMemoryEventEnum.ThighjobFast,
+        InteractionMemoryEventEnum.BlowjobSlow,
+        InteractionMemoryEventEnum.BlowjobFast,
+        InteractionMemoryEventEnum.LickingTheTip,
+        InteractionMemoryEventEnum.ForcedBlowjob,
         InteractionMemoryEventEnum.FingeringInsert,
         InteractionMemoryEventEnum.FingeringSlow,
         InteractionMemoryEventEnum.FingeringFast,
-        InteractionMemoryEventEnum.FingeringPullout,
         InteractionMemoryEventEnum.FingeringAnalInsert,
         InteractionMemoryEventEnum.FingeringAnalSlow,
-        InteractionMemoryEventEnum.FingeringAnalFast,
-        InteractionMemoryEventEnum.FingeringAnalPullout
+        InteractionMemoryEventEnum.FingeringAnalFast
     }
 
-    for _, event_type in ipairs(fingering_events) do
-        if safe_event_is_recent(controller, event_type, 0.35) then
+    -- The game updates these memories while an action is being performed.
+    -- A short window bridges the 0.15s polling interval without allowing
+    -- the old scene state to keep triggering sounds after movement stops.
+    for _, event_type in ipairs(movement_events) do
+        if safe_event_is_recent(controller, event_type, 0.30) then
             return true
         end
     end
