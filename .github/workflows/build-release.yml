@@ -1,0 +1,30 @@
+name: Build mod ZIP and attach to Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-zip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build ZIP with mod files at the archive root
+        run: |
+          zip -r "MDRG-Dynamic-Vocalizations-${GITHUB_REF_NAME}.zip" \
+            mod.json \
+            main.lua \
+            sounds/
+
+      - name: Attach ZIP to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: MDRG-Dynamic-Vocalizations-${{ github.event.release.tag_name }}.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
