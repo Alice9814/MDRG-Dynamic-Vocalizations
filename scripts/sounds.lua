@@ -37,7 +37,7 @@ function MDRGDV.load_sound_group(category, folder, filenames)
     for _, filename in ipairs(filenames) do
         MDRGDV.add_sound(category, folder .. "/" .. filename)
     end
-    MDRGDV.log("Loaded " .. tostring(#sounds[category]) .. " audio file(s) for " .. category .. ".")
+    MDRGDV.log("Loaded " .. tostring(#MDRGDV.sounds[category]) .. " audio file(s) for " .. category .. ".")
 end
 
 function MDRGDV.load_all_sounds()
