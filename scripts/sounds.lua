@@ -9,30 +9,9 @@ MDRGDV.sounds = {
     cummingEnd = {}
 }
 
-local function MDRGDV.log(message)
-    print("[" .. MOD_NAME .. "] " .. tostring(message))
-end
 
--- UI capability probe. Reports MoonSharp globals without changing the UI.
-local function probe_ui_capabilities()
-    local names = { "GameObject", "Transform", "Object", "UnityEngine", "CommonButtonHandler", "PopupChoice", "PooledPrefabReference", "Button", "Canvas", "RectTransform" }
-    MDRGDV.log("---- Lua UI capability probe ----")
-    for _, name in ipairs(names) do
-        MDRGDV.log(name .. " global: " .. type(_G[name]))
-    end
-    local ok, result = pcall(function()
-        local overlay = UiOverlay.Instance
-        if overlay == nil then return "UiOverlay.Instance is nil" end
-        local button = overlay.commonButton
-        if button == nil then return "commonButton is nil" end
-        return "commonButton exists; Lua type: " .. type(button)
-    end)
-    if ok then MDRGDV.log("Native button probe: " .. tostring(result))
-    else MDRGDV.log("Native button probe failed: " .. tostring(result)) end
-    MDRGDV.log("---- End UI capability probe ----")
-end
 
-function MDRGDV.MDRGDV.add_sound(category, path)
+function MDRGDV.add_sound(category, path)
     local ok, clip_or_error = pcall(function()
         local reference = ModUtilities.GetAsAudioClipReference(CurrentModGuid, path)
         if reference == nil or reference.IsNull() then
@@ -51,14 +30,14 @@ function MDRGDV.MDRGDV.add_sound(category, path)
         return
     end
 
-    table.insert(MDRGDV.sounds[category], clip_or_error)
+    table.insert(sounds[category], clip_or_error)
 end
 
-function MDRGDV.MDRGDV.load_sound_group(category, folder, filenames)
+function MDRGDV.load_sound_group(category, folder, filenames)
     for _, filename in ipairs(filenames) do
         MDRGDV.add_sound(category, folder .. "/" .. filename)
     end
-    MDRGDV.log("Loaded " .. tostring(#MDRGDV.sounds[category]) .. " audio file(s) for " .. category .. ".")
+    MDRGDV.log("Loaded " .. tostring(#sounds[category]) .. " audio file(s) for " .. category .. ".")
 end
 
 function MDRGDV.load_all_sounds()
