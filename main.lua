@@ -6,9 +6,9 @@
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
 local MOD_VERSION = "1.3.5"
 
-local VOLUME_BREATH = 0.65
-local VOLUME_WHILE = 0.85
-local VOLUME_CUMMING = 0.95
+local VOLUME_BREATH = 0.85
+local VOLUME_WHILE = 1
+local VOLUME_CUMMING = 1.15
 
 local POLL_INTERVAL = 0.15
 local PLEASURE_CHECK_INTERVAL = 0.25
