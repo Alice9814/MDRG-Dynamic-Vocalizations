@@ -1,22 +1,32 @@
 -- MDRG - Dynamic Vocalizations
 -- Native Lua implementation for MDRG 0.97.12.
+-- Vocalization logic adapted from IkariDevGIT/MDRGMoanMod.
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.0.2"
+local MOD_VERSION = "1.1.0"
 
--- Volumes increased from the previous version.
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
 local VOLUME_CUMMING = 0.95
 
 local POLL_INTERVAL = 0.15
+local PLEASURE_CHECK_INTERVAL = 0.25
 local CUMMING_INTERVAL = 2.6
+local SEX_SCENE_START_COOLDOWN = 3.0
 
--- Vocalization intervals by detected movement speed.
-local WHILE_INTERVAL_SLOW = 3.4
-local WHILE_INTERVAL_MEDIUM = 2.2
-local WHILE_INTERVAL_FAST = 1.25
+-- These thresholds and cluster probabilities mirror the original MoanMod defaults.
+local PLEASURE_BASE_LOW = 0.02
+local PLEASURE_BASE_HIGH = 0.0075
+local PLEASURE_CAP = 0.8
+local MAX_MOANS_PER_CLUSTER = 6
+local CLUSTER_PROBABILITIES = { 0.65, 0.50, 0.35, 0.20, 0.10, 0.05 }
+local CLUSTER_DELAY_MIN = 0.05
+local CLUSTER_DELAY_MAX = 0.20
+
+-- Fallback cooldown between clusters, adjusted by pleasure.
+local SEX_MOAN_COOLDOWN_MIN = 1.5
+local SEX_MOAN_COOLDOWN_MAX = 5.0
 
 local MOUTH_OPEN_VALUE = 0.85
 local MOUTH_FALLBACK_DURATION = 0.8
@@ -91,9 +101,6 @@ local function load_all_sounds()
     })
 end
 
--- Tries the game's force-mouth-open parameter. The API documentation confirms
--- the parameter exists, but not its setter, so both known access patterns are
--- protected. Failure here must never stop audio playback.
 local function set_mouth_open(controller, value)
     local ok = pcall(function()
         controller.ParamForceMouthOpen.Value = value
@@ -106,13 +113,18 @@ local function set_mouth_open(controller, value)
     return ok
 end
 
-local function animate_mouth_for_sound(controller, clip)
+local function get_clip_length(clip)
     local duration = MOUTH_FALLBACK_DURATION
     pcall(function()
-        if clip.length ~= nil and clip.length > 0 then
+        if clip ~= nil and clip.length ~= nil and clip.length > 0 then
             duration = clip.length
         end
     end)
+    return duration
+end
+
+local function animate_mouth_for_sound(controller, clip)
+    local duration = get_clip_length(clip)
 
     local ok, err = pcall(function()
         if not set_mouth_open(controller, MOUTH_OPEN_VALUE) then
@@ -132,7 +144,7 @@ end
 
 local function play_random(category, volume, controller)
     local group = sounds[category]
-    if group == nil or #group == 0 then return false end
+    if group == nil or #group == 0 then return false, 0 end
 
     local clip = group[math.random(1, #group)]
     local ok, error_message = pcall(function()
@@ -141,13 +153,13 @@ local function play_random(category, volume, controller)
 
     if not ok then
         log("Audio playback failed for " .. category .. ": " .. tostring(error_message))
-        return false
+        return false, 0
     end
 
     if controller ~= nil then
         animate_mouth_for_sound(controller, clip)
     end
-    return true
+    return true, get_clip_length(clip)
 end
 
 local function get_bot_controller()
@@ -165,9 +177,29 @@ local function safe_is_cumming(controller)
     return ok and result == true
 end
 
+local function safe_get_brain(controller)
+    local ok, brain = pcall(function()
+        return controller.CurrentBrain
+    end)
+    if not ok then return nil end
+    return brain
+end
+
+local function safe_get_pleasure(controller)
+    local ok, pleasure = pcall(function()
+        local brain = controller.CurrentBrain
+        return brain.Pleasure
+    end)
+    if not ok or type(pleasure) ~= "number" then return nil end
+    return pleasure
+end
+
 local function safe_is_interaction_active(controller, interaction_type)
     local ok, result = pcall(function()
-        local memory = controller.CurrentBrain.InteractionMemory
+        local brain = controller.CurrentBrain
+        if brain == nil then return false end
+        local memory = brain.InteractionMemory
+        if memory == nil then return false end
         local complex_memory = memory.GetComplexMemory(interaction_type)
         if complex_memory == nil then return false end
         return complex_memory.IsActiveOrRecent(0.35)
@@ -175,44 +207,39 @@ local function safe_is_interaction_active(controller, interaction_type)
     return ok and result == true
 end
 
-local function safe_event_is_recent(controller, event_type)
+local function safe_event_is_recent(controller, event_type, recent_time)
     local ok, result = pcall(function()
-        local memory = controller.CurrentBrain.InteractionMemory
+        local brain = controller.CurrentBrain
+        if brain == nil then return false end
+        local memory = brain.InteractionMemory
+        if memory == nil then return false end
         local event = memory.GetSimpleMemory(event_type)
         if event == nil then return false end
-        return event.IsRecent(0.45)
+        return event.IsRecent(recent_time or 0.45)
     end)
     return ok and result == true
 end
 
-local function get_fucking_speed(controller)
-    -- Check fastest first so overlapping recent-event windows use the
-    -- strongest movement speed.
-    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingFast)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingFastAnal) then
-        return "fast", WHILE_INTERVAL_FAST
-    end
-
-    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingMedium)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingMediumAnal) then
-        return "medium", WHILE_INTERVAL_MEDIUM
-    end
-
-    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingSlow)
-        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingSlowAnal) then
-        return "slow", WHILE_INTERVAL_SLOW
-    end
-
-    return "normal", WHILE_INTERVAL_MEDIUM
-end
-
+-- InteractionMemoryEnum values confirmed in luaDocumentation.txt.
+-- This follows the original MoanMod's rule: vocalizations are only allowed
+-- while the game is reporting an active intimate interaction/scene.
 local function is_intimate_interaction_active(controller)
     local interaction_types = {
         InteractionMemoryEnum.Fucking,
         InteractionMemoryEnum.Blowjob,
         InteractionMemoryEnum.Thighjob,
         InteractionMemoryEnum.Fingering,
-        InteractionMemoryEnum.FingeringAnus
+        InteractionMemoryEnum.FingeringAnus,
+        InteractionMemoryEnum.ClitRub,
+        InteractionMemoryEnum.PussySpread,
+        InteractionMemoryEnum.AnusSpread,
+        InteractionMemoryEnum.BoobsFondle,
+        InteractionMemoryEnum.NipplePull,
+        InteractionMemoryEnum.NippleSuck,
+        InteractionMemoryEnum.AssFondle,
+        InteractionMemoryEnum.AssGrab,
+        InteractionMemoryEnum.EatingOutPussy,
+        InteractionMemoryEnum.EatingOutAss
     }
 
     for _, interaction_type in ipairs(interaction_types) do
@@ -220,7 +247,63 @@ local function is_intimate_interaction_active(controller)
             return true
         end
     end
+
+    -- Fingering events provide a short fallback gate for transitions where
+    -- the complex interaction memory has already switched state.
+    local fingering_events = {
+        InteractionMemoryEventEnum.FingeringInsert,
+        InteractionMemoryEventEnum.FingeringSlow,
+        InteractionMemoryEventEnum.FingeringFast,
+        InteractionMemoryEventEnum.FingeringPullout,
+        InteractionMemoryEventEnum.FingeringAnalInsert,
+        InteractionMemoryEventEnum.FingeringAnalSlow,
+        InteractionMemoryEventEnum.FingeringAnalFast,
+        InteractionMemoryEventEnum.FingeringAnalPullout
+    }
+
+    for _, event_type in ipairs(fingering_events) do
+        if safe_event_is_recent(controller, event_type, 0.45) then
+            return true
+        end
+    end
+
     return false
+end
+
+local function get_fucking_speed(controller)
+    -- Use the same game events for vaginal, anal and fingering movement.
+    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingFast)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingFastAnal)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringFast)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringAnalFast) then
+        return "fast"
+    end
+
+    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingMedium)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingMediumAnal)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringSlow)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FingeringAnalSlow) then
+        return "medium"
+    end
+
+    if safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingSlow)
+        or safe_event_is_recent(controller, InteractionMemoryEventEnum.FuckingSlowAnal) then
+        return "slow"
+    end
+
+    return "normal"
+end
+
+local function calculate_pleasure_threshold(pleasure)
+    local normalized = math.max(0, math.min(1, pleasure / PLEASURE_CAP))
+    local threshold_range = PLEASURE_BASE_LOW - PLEASURE_BASE_HIGH
+    return PLEASURE_BASE_LOW - (normalized * threshold_range)
+end
+
+local function calculate_cluster_cooldown(pleasure)
+    local normalized = math.max(0, math.min(1, pleasure / PLEASURE_CAP))
+    return SEX_MOAN_COOLDOWN_MAX -
+        (normalized * (SEX_MOAN_COOLDOWN_MAX - SEX_MOAN_COOLDOWN_MIN))
 end
 
 local function wait_for_bot()
@@ -243,8 +326,18 @@ local function run_vocalization_loop()
     if controller == nil then return end
 
     local was_cumming = false
-    local elapsed_while = 0
+    local was_interacting = false
     local elapsed_cumming = CUMMING_INTERVAL
+
+    local pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+    local last_pleasure = 0
+    local scene_start_cooldown = 0
+
+    local cluster_active = false
+    local cluster_count = 0
+    local cluster_delay = 0
+    local sex_moan_cooldown = 0
+
     local last_speed = "normal"
 
     log("Vocalization system is active.")
@@ -255,22 +348,47 @@ local function run_vocalization_loop()
         if controller ~= nil then
             local is_cumming = safe_is_cumming(controller)
             local is_interacting = is_intimate_interaction_active(controller)
+            local pleasure = safe_get_pleasure(controller)
 
-            -- Match the original MoanMod orchestration: no vocalization is
-            -- allowed unless the game reports an active/recent intimate interaction.
-            -- In particular, do not play idle "breath" clips outside the scene.
             if not is_interacting then
-                if was_cumming then
-                    log("Interaction ended; stopping vocalizations.")
+                if was_interacting then
+                    log("Intimate interaction ended; stopping vocalizations.")
                 end
 
+                was_interacting = false
                 was_cumming = false
-                elapsed_while = 0
                 elapsed_cumming = CUMMING_INTERVAL
+                pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+                last_pleasure = pleasure or 0
+                scene_start_cooldown = 0
+                cluster_active = false
+                cluster_count = 0
+                cluster_delay = 0
+                sex_moan_cooldown = 0
                 last_speed = "normal"
             else
+                if not was_interacting then
+                    log("Intimate interaction detected.")
+                    was_interacting = true
+                    was_cumming = false
+                    last_pleasure = pleasure or 0
+                    scene_start_cooldown = SEX_SCENE_START_COOLDOWN
+                    pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+                    cluster_active = false
+                    cluster_count = 0
+                    sex_moan_cooldown = 0
+                end
+
+                local speed = get_fucking_speed(controller)
+                if speed ~= last_speed then
+                    last_speed = speed
+                    log("Detected interaction movement: " .. speed .. ".")
+                end
+
                 if is_cumming then
                     if not was_cumming then
+                        cluster_active = false
+                        cluster_count = 0
                         play_random("cummingStart", VOLUME_CUMMING, controller)
                         elapsed_cumming = 0
                         log("Orgasm started.")
@@ -281,36 +399,88 @@ local function run_vocalization_loop()
                             elapsed_cumming = 0
                         end
                     end
-                    elapsed_while = 0
-
                 elseif was_cumming then
-                    -- This branch is reached only while the intimate interaction
-                    -- is still active, preventing an end moan after leaving it.
                     play_random("cummingEnd", VOLUME_CUMMING, controller)
                     log("Orgasm ended.")
-                    elapsed_while = 0
-
-                else
-                    elapsed_while = elapsed_while + POLL_INTERVAL
-
-                    local speed, interval = get_fucking_speed(controller)
-                    if speed ~= last_speed then
-                        last_speed = speed
-                        log("Detected movement speed: " .. speed .. ".")
-                    end
-
-                    if elapsed_while >= interval then
-                        play_random("whilePlaying", VOLUME_WHILE, controller)
-                        elapsed_while = 0
-                    end
+                    elapsed_cumming = CUMMING_INTERVAL
                 end
-
                 was_cumming = is_cumming
+
+                if not is_cumming then
+                    if scene_start_cooldown > 0 then
+                        scene_start_cooldown = math.max(0, scene_start_cooldown - POLL_INTERVAL)
+                        if pleasure ~= nil then last_pleasure = pleasure end
+                    else
+                        if sex_moan_cooldown > 0 then
+                            sex_moan_cooldown = math.max(0, sex_moan_cooldown - POLL_INTERVAL)
+                        end
+
+                        if cluster_active then
+                            cluster_delay = cluster_delay - POLL_INTERVAL
+                            if cluster_delay <= 0 then
+                                local probability = CLUSTER_PROBABILITIES[cluster_count] or 0
+                                if cluster_count < MAX_MOANS_PER_CLUSTER
+                                    and math.random() < probability then
+                                    local played, clip_length = play_random("whilePlaying", VOLUME_WHILE, controller)
+                                    if played then
+                                        cluster_count = cluster_count + 1
+                                        cluster_delay = clip_length + (CLUSTER_DELAY_MIN +
+                                            math.random() * (CLUSTER_DELAY_MAX - CLUSTER_DELAY_MIN))
+                                    else
+                                        cluster_active = false
+                                    end
+                                else
+                                    cluster_active = false
+                                    sex_moan_cooldown = calculate_cluster_cooldown(pleasure or 0)
+                                    log("Moan cluster ended after " .. tostring(cluster_count) ..
+                                        " clip(s). Cooldown: " .. string.format("%.2f", sex_moan_cooldown) .. "s.")
+                                end
+                            end
+                        else
+                            pleasure_check_timer = pleasure_check_timer - POLL_INTERVAL
+                            if pleasure_check_timer <= 0 then
+                                pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+
+                                if pleasure ~= nil then
+                                    local pleasure_change = math.abs(pleasure - last_pleasure)
+                                    last_pleasure = pleasure
+                                    local required = calculate_pleasure_threshold(pleasure)
+
+                                    if pleasure_change > required
+                                        and sex_moan_cooldown <= 0
+                                        and sounds.whilePlaying ~= nil
+                                        and #sounds.whilePlaying > 0 then
+                                        local played, clip_length = play_random("whilePlaying", VOLUME_WHILE, controller)
+                                        if played then
+                                            cluster_active = true
+                                            cluster_count = 1
+                                            cluster_delay = clip_length + (CLUSTER_DELAY_MIN +
+                                                math.random() * (CLUSTER_DELAY_MAX - CLUSTER_DELAY_MIN))
+                                            log("Pleasure increase detected (" ..
+                                                string.format("%.4f", pleasure_change) ..
+                                                "); started moan cluster.")
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                else
+                    pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+                    if pleasure ~= nil then last_pleasure = pleasure end
+                end
             end
         else
+            was_interacting = false
             was_cumming = false
-            elapsed_while = 0
             elapsed_cumming = CUMMING_INTERVAL
+            cluster_active = false
+            cluster_count = 0
+            cluster_delay = 0
+            scene_start_cooldown = 0
+            sex_moan_cooldown = 0
+            pleasure_check_timer = PLEASURE_CHECK_INTERVAL
+            last_pleasure = 0
             last_speed = "normal"
         end
 
