@@ -1,7 +1,4 @@
 -- MDRG - Dynamic Vocalizations
--- Native Lua implementation for MDRG 0.97.12.
--- Vocalization logic adapted from IkariDevGIT/MDRGMoanMod.
--- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
 local MOD_VERSION = "1.3.5"
