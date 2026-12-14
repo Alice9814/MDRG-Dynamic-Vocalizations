@@ -1,56 +1,306 @@
 -- MDRG - Dynamic Vocalizations
--- Native MDRG Lua entry point.
--- Target game version: 0.97.12
+-- Native Lua implementation for MDRG 0.97.12.
+-- Audio files are loaded from this mod's sounds/ directory.
 --
--- This first scaffold intentionally does not play audio yet.
--- Audio assets and exact state-to-audio mappings will be added
--- after the sound files are selected and tested.
+-- Folder mapping:
+--   sounds/breath/       -> idle breathing
+--   sounds/while/        -> vocalizations during intimate interactions
+--   sounds/cumming/start -> orgasm start
+--   sounds/cumming/while -> vocalizations during orgasm
+--   sounds/cumming/end   -> orgasm end
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
+local MOD_VERSION = "0.2.0"
+
+local VOLUME_BREATH = 0.45
+local VOLUME_WHILE = 0.55
+local VOLUME_CUMMING = 0.65
+
+local POLL_INTERVAL = 0.20
+local WHILE_INTERVAL = 4.5
+local CUMMING_INTERVAL = 3.5
+local BREATH_MIN_INTERVAL = 12.0
+local BREATH_MAX_INTERVAL = 18.0
+
+local sounds = {
+    breath = {},
+    whilePlaying = {},
+    cummingStart = {},
+    cummingWhile = {},
+    cummingEnd = {}
+}
 
 local function log(message)
     print("[" .. MOD_NAME .. "] " .. tostring(message))
 end
 
-log("Loaded. Native Lua runtime detected.")
+local function add_sound(category, path)
+    local ok, clip_or_error = pcall(function()
+        local reference = ModUtilities.GetAsAudioClipReference(CurrentModGuid, path)
 
--- Keep API probing isolated and defensive. The live controller is
--- accessed in a later implementation step after in-game validation.
+        if reference == nil or reference.IsNull() then
+            return nil
+        end
+
+        return reference.GetResource()
+    end)
+
+    if not ok then
+        log("Could not load " .. path .. ": " .. tostring(clip_or_error))
+        return
+    end
+
+    if clip_or_error == nil then
+        log("Audio file was not found or returned an empty reference: " .. path)
+        return
+    end
+
+    table.insert(sounds[category], clip_or_error)
+end
+
+local function load_sound_group(category, folder, filenames)
+    for _, filename in ipairs(filenames) do
+        add_sound(category, folder .. "/" .. filename)
+    end
+
+    log("Loaded " .. tostring(#sounds[category]) .. " audio file(s) for " .. category .. ".")
+end
+
+local function load_all_sounds()
+    load_sound_group("breath", "sounds/breath", {
+        "Moaning breath 1.wav",
+        "Moaning breath 2.wav",
+        "Moaning breath 3.wav",
+        "Moaning breath 4.wav"
+    })
+
+    load_sound_group("whilePlaying", "sounds/while", {
+        "Moan 12.wav",
+        "Moan 15.wav",
+        "Moan 17.wav",
+        "Moan 4.wav",
+        "Moan 5.wav",
+        "Moan 6.wav",
+        "Moan 7.wav",
+        "Moan 8.wav",
+        "Moan 9.wav"
+    })
+
+    load_sound_group("cummingStart", "sounds/cumming/start", {
+        "Moan 10.wav",
+        "Moan 11.wav",
+        "Moan 13.wav",
+        "Moan 14.wav",
+        "Moan 20.wav"
+    })
+
+    load_sound_group("cummingWhile", "sounds/cumming/while", {
+        "Moaning 1.wav",
+        "Moaning 2.wav",
+        "Moaning 3.wav",
+        "Moaning 4.wav",
+        "Moaning 5.wav",
+        "Moaning 6.wav",
+        "Moaning 7.wav",
+        "Moaning 8.wav",
+        "Moaning goran 2.wav",
+        "Moaning groan 1.wav"
+    })
+
+    load_sound_group("cummingEnd", "sounds/cumming/end", {
+        "Moan 16.wav",
+        "Moan 2.wav",
+        "Moan 3.wav"
+    })
+end
+
+local function play_random(category, volume)
+    local group = sounds[category]
+
+    if group == nil or #group == 0 then
+        return false
+    end
+
+    local clip = group[math.random(1, #group)]
+    local ok, error_message = pcall(function()
+        SoundSingleton.Play(clip, volume, nil)
+    end)
+
+    if not ok then
+        log("Audio playback failed for " .. category .. ": " .. tostring(error_message))
+        return false
+    end
+
+    return true
+end
+
 local function get_bot_controller()
     local ok, controller = pcall(function()
         return Live2DControllerSingleton.LuaInstance.GetReadyController("bot")
     end)
 
     if not ok then
-        log("Bot controller is not available yet: " .. tostring(controller))
         return nil
     end
 
     return controller
 end
 
--- Start with a harmless availability check. Do not assume the bot is
--- ready at the exact moment OnGameStart scripts are executed.
-local function wait_for_bot()
-    ModUtilities.StartCoroutine(function()
-        local attempts = 0
-
-        while attempts < 60 do
-            local controller = get_bot_controller()
-            if controller ~= nil then
-                log("Bot controller is ready.")
-                return
-            end
-
-            attempts = attempts + 1
-            coroutine.yield(ModUtilities.WaitForSeconds(1.0))
-        end
-
-        log("Bot controller did not become ready during the initial check.")
+local function safe_is_cumming(controller)
+    local ok, result = pcall(function()
+        return controller.Expression.IsCumming
     end)
+
+    return ok and result == true
 end
 
-local started, start_error = pcall(wait_for_bot)
-if not started then
-    log("Startup check could not be started: " .. tostring(start_error))
+local function safe_is_interaction_active(controller, interaction_name)
+    local ok, result = pcall(function()
+        local memory = controller.CurrentBrain.InteractionMemory
+        local complex_memory = memory.GetComplexMemory(InteractionMemoryEnum[interaction_name])
+
+        if complex_memory == nil then
+            return false
+        end
+
+        return complex_memory.IsActiveOrRecent(0.35)
+    end)
+
+    return ok and result == true
+end
+
+local function is_intimate_interaction_active(controller)
+    local interaction_names = {
+        "Fucking",
+        "Blowjob",
+        "Thighjob",
+        "Fingering",
+        "FingeringAnus"
+    }
+
+    for _, interaction_name in ipairs(interaction_names) do
+        if safe_is_interaction_active(controller, interaction_name) then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function wait_for_bot()
+    local attempts = 0
+
+    while attempts < 120 do
+        local controller = get_bot_controller()
+
+        if controller ~= nil then
+            log("Bot controller is ready.")
+            return controller
+        end
+
+        attempts = attempts + 1
+        coroutine.yield(ModUtilities.WaitForSeconds(1.0))
+    end
+
+    log("Bot controller was not ready after 120 seconds.")
+    return nil
+end
+
+local function run_vocalization_loop()
+    local controller = wait_for_bot()
+
+    if controller == nil then
+        return
+    end
+
+    local was_cumming = false
+    local elapsed_while = WHILE_INTERVAL
+    local elapsed_cumming = CUMMING_INTERVAL
+    local elapsed_breath = 0
+    local next_breath_interval = math.random(BREATH_MIN_INTERVAL, BREATH_MAX_INTERVAL)
+
+    log("Vocalization system is active.")
+
+    while true do
+        controller = get_bot_controller()
+
+        if controller ~= nil then
+            local is_cumming = safe_is_cumming(controller)
+            local is_interacting = is_intimate_interaction_active(controller)
+
+            if is_cumming then
+                if not was_cumming then
+                    play_random("cummingStart", VOLUME_CUMMING)
+                    elapsed_cumming = 0
+                    log("Orgasm started.")
+                else
+                    elapsed_cumming = elapsed_cumming + POLL_INTERVAL
+
+                    if elapsed_cumming >= CUMMING_INTERVAL then
+                        play_random("cummingWhile", VOLUME_CUMMING)
+                        elapsed_cumming = 0
+                    end
+                end
+
+                elapsed_while = 0
+                elapsed_breath = 0
+            elseif was_cumming then
+                play_random("cummingEnd", VOLUME_CUMMING)
+                log("Orgasm ended.")
+                elapsed_while = 0
+                elapsed_breath = 0
+                next_breath_interval = math.random(BREATH_MIN_INTERVAL, BREATH_MAX_INTERVAL)
+            elseif is_interacting then
+                elapsed_while = elapsed_while + POLL_INTERVAL
+                elapsed_breath = 0
+
+                if elapsed_while >= WHILE_INTERVAL then
+                    play_random("whilePlaying", VOLUME_WHILE)
+                    elapsed_while = 0
+                end
+            else
+                elapsed_while = 0
+                elapsed_breath = elapsed_breath + POLL_INTERVAL
+
+                if elapsed_breath >= next_breath_interval then
+                    play_random("breath", VOLUME_BREATH)
+                    elapsed_breath = 0
+                    next_breath_interval = math.random(BREATH_MIN_INTERVAL, BREATH_MAX_INTERVAL)
+                end
+            end
+
+            was_cumming = is_cumming
+        else
+            was_cumming = false
+            elapsed_while = 0
+            elapsed_cumming = CUMMING_INTERVAL
+            elapsed_breath = 0
+        end
+
+        coroutine.yield(ModUtilities.WaitForSeconds(POLL_INTERVAL))
+    end
+end
+
+log("Loading version " .. MOD_VERSION .. ".")
+load_all_sounds()
+
+local total_loaded =
+    #sounds.breath +
+    #sounds.whilePlaying +
+    #sounds.cummingStart +
+    #sounds.cummingWhile +
+    #sounds.cummingEnd
+
+log("Total audio files loaded: " .. tostring(total_loaded) .. "/31.")
+
+if total_loaded == 0 then
+    log("No audio files could be loaded. Check the sounds/ folder and mod package.")
+else
+    local started, start_error = pcall(function()
+        ModUtilities.StartCoroutine(run_vocalization_loop)
+    end)
+
+    if not started then
+        log("Could not start vocalization loop: " .. tostring(start_error))
+    end
 end
