@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.2.0"
+local MOD_VERSION = "1.2.1"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -220,43 +220,26 @@ local function safe_event_is_recent(controller, event_type, recent_time)
     return ok and result == true
 end
 
--- The original MoanMod does not use InteractionMemory as its scene gate.
--- It checks whether the bot is in a real gameplay scene (SceneType ~= None).
--- The native Lua equivalent is Live2DController.ControllerEnum.
-local function safe_is_intimate_scene_active(controller)
-    local ok, scene = pcall(function()
-        return controller.ControllerEnum
-    end)
-
-    if not ok or scene == nil then
-        return nil
-    end
-
-    return scene ~= ControllerEnum.NoScene
-end
-
--- InteractionMemory remains a fallback for builds where ControllerEnum
--- cannot be read from Lua. The scene enum is the primary, original-style gate.
+-- Only vocalize while an actual intimate interaction is active.
+-- ControllerEnum is deliberately NOT used as the scene gate: values such as
+-- Interaction can also be present during ordinary, non-sexual gameplay.
 local function is_intimate_interaction_active(controller)
-    local scene_active = safe_is_intimate_scene_active(controller)
-    if scene_active ~= nil then
-        return scene_active
-    end
-
     local interaction_types = {
-        InteractionMemoryEnum.Fucking,
+        InteractionMemoryEnum.CockInside,
+        InteractionMemoryEnum.CockOutside,
         InteractionMemoryEnum.Blowjob,
+        InteractionMemoryEnum.Fucking,
         InteractionMemoryEnum.Thighjob,
         InteractionMemoryEnum.Fingering,
         InteractionMemoryEnum.FingeringAnus,
-        InteractionMemoryEnum.ClitRub,
         InteractionMemoryEnum.PussySpread,
         InteractionMemoryEnum.AnusSpread,
-        InteractionMemoryEnum.BoobsFondle,
         InteractionMemoryEnum.NipplePull,
         InteractionMemoryEnum.NippleSuck,
+        InteractionMemoryEnum.BoobsFondle,
         InteractionMemoryEnum.AssFondle,
         InteractionMemoryEnum.AssGrab,
+        InteractionMemoryEnum.ClitRub,
         InteractionMemoryEnum.EatingOutPussy,
         InteractionMemoryEnum.EatingOutAss
     }
@@ -267,8 +250,7 @@ local function is_intimate_interaction_active(controller)
         end
     end
 
-    -- Fingering events provide a short fallback gate for transitions where
-    -- the complex interaction memory has already switched state.
+    -- Recent fingering events cover brief transitions between interaction states.
     local fingering_events = {
         InteractionMemoryEventEnum.FingeringInsert,
         InteractionMemoryEventEnum.FingeringSlow,
@@ -281,7 +263,7 @@ local function is_intimate_interaction_active(controller)
     }
 
     for _, event_type in ipairs(fingering_events) do
-        if safe_event_is_recent(controller, event_type, 0.45) then
+        if safe_event_is_recent(controller, event_type, 0.35) then
             return true
         end
     end
