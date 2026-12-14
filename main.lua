@@ -4,7 +4,7 @@
 -- Audio files are loaded from this mod's sounds/ directory.
 
 local MOD_NAME = "MDRG - Dynamic Vocalizations"
-local MOD_VERSION = "1.3.0"
+local MOD_VERSION = "1.3.1"
 
 local VOLUME_BREATH = 0.65
 local VOLUME_WHILE = 0.85
@@ -105,14 +105,19 @@ local function load_all_sounds()
 end
 
 local function set_mouth_open(controller, value)
-    local ok = pcall(function()
-        controller.ParamForceMouthOpen.Value = value
+    -- The original MDRG MoanMod writes to ParamMouthOpen.UnclampedValue.
+    -- ParamForceMouthOpen.Value is not the correct mouth-control path here.
+    local ok, err = pcall(function()
+        if controller == nil or controller.ParamMouthOpen == nil then
+            error("ParamMouthOpen is unavailable on the current controller")
+        end
+        controller.ParamMouthOpen.UnclampedValue = value
     end)
-    if ok then return true end
 
-    ok = pcall(function()
-        controller.ParamForceMouthOpen:SetValue(value)
-    end)
+    if not ok then
+        log("Could not write ParamMouthOpen.UnclampedValue: " .. tostring(err))
+    end
+
     return ok
 end
 
